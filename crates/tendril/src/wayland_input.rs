@@ -9,7 +9,7 @@
 //!   compositor and supports both keyboard and pointer events.
 //! * `wtype` — keyboard input injection through the wlroots-specific
 //!   `virtual-keyboard-v1` Wayland protocol. Used as a keyboard-only fallback
-//!   when `ydotool` is not present.
+//!   when `ydotool` is absent or cannot reach `ydotoold`.
 //!
 //! Tools are detected at runtime; the public [`detect_backend`] helper returns
 //! a [`WaylandInputCapability`] that other modules use to decide whether
@@ -104,11 +104,12 @@ pub(crate) fn execute_input(
     request: &InputRequest,
 ) -> Result<InputOutcome, TendrilError> {
     let capability = detect_backend();
-    let Some(backend) = capability.preferred() else {
+    let Some(mut backend) = capability.preferred() else {
         return Err(TendrilError::from(missing_backend_error(platform)));
     };
 
-    if backend == WaylandInputBackend::Wtype && request_has_pointer(request) {
+    let has_pointer = request_has_pointer(request);
+    if backend == WaylandInputBackend::Wtype && has_pointer {
         // wtype cannot synthesize pointer events. Surface an actionable
         // diagnostic instead of silently dropping the click/drag.
         return Err(TendrilError::from(PlatformAdapterError::unsupported(
@@ -122,10 +123,41 @@ pub(crate) fn execute_input(
         )));
     }
 
+    let allow_fallback = capability.wtype && !has_pointer;
+    let action_count = if let Some(text) = &request.text {
+        dispatch_with_fallback(&mut backend, allow_fallback, |backend| {
+            dispatch_text(backend, text, Some(0), Some("text"))
+        })?;
+        1
+    } else {
+        let mut held_modifiers = HashSet::new();
+        for (action_index, action) in request.actions.iter().enumerate() {
+            let label = action_label(action);
+            dispatch_with_fallback(&mut backend, allow_fallback, |backend| {
+                dispatch_action(
+                    backend,
+                    request,
+                    action,
+                    action_index,
+                    &label,
+                    &mut held_modifiers,
+                )
+            })?;
+            if !matches!(action, InputAction::Wait { .. }) {
+                std::thread::sleep(reliability_delay());
+            }
+        }
+        request.actions.len()
+    };
+
     let mut notes = Vec::new();
     notes.push(match backend {
         WaylandInputBackend::Ydotool => {
             "Wayland input dispatched through ydotool (uinput); requires the ydotoold daemon and PATH access to the helper binary."
+                .to_owned()
+        }
+        WaylandInputBackend::Wtype if capability.ydotool => {
+            "Wayland keyboard input switched to wtype because ydotool could not reach ydotoold."
                 .to_owned()
         }
         WaylandInputBackend::Wtype => {
@@ -148,45 +180,6 @@ pub(crate) fn execute_input(
         );
     }
 
-    if let Some(text) = &request.text {
-        dispatch_text(backend, text, Some(0), Some("text"))?;
-        if request.restore_focus {
-            notes.push(
-                "Wayland focus restoration is not portable through Tendril; no previous focus snapshot was captured."
-                    .to_owned(),
-            );
-        }
-        return Ok(InputOutcome {
-            action_count: 1,
-            focus_required,
-            focus_transferred: false,
-            focused_target: None,
-            previous_focus: None,
-            focus_restored: false,
-            pointer_restored: false,
-            restore_error: request.restore_focus.then(|| {
-                "focus restoration is not supported for generic Wayland sessions".to_owned()
-            }),
-            notes,
-        });
-    }
-
-    let mut held_modifiers: HashSet<ModifierKey> = HashSet::new();
-    for (action_index, action) in request.actions.iter().enumerate() {
-        let label = action_label(action);
-        dispatch_action(
-            backend,
-            request,
-            action,
-            action_index,
-            &label,
-            &mut held_modifiers,
-        )?;
-        if !matches!(action, InputAction::Wait { .. }) {
-            std::thread::sleep(reliability_delay());
-        }
-    }
-
     if request.restore_focus {
         notes.push(
             "Wayland focus restoration is not portable through Tendril; no previous focus snapshot was captured."
@@ -195,7 +188,7 @@ pub(crate) fn execute_input(
     }
 
     Ok(InputOutcome {
-        action_count: request.actions.len(),
+        action_count,
         focus_required,
         focus_transferred: false,
         focused_target: None,
@@ -207,6 +200,26 @@ pub(crate) fn execute_input(
             .then(|| "focus restoration is not supported for generic Wayland sessions".to_owned()),
         notes,
     })
+}
+
+/// Retry only the failed action, never replay earlier input. Keep using wtype
+/// for the rest of the sequence once the daemon proves unreachable.
+fn dispatch_with_fallback(
+    backend: &mut WaylandInputBackend,
+    allow_fallback: bool,
+    mut dispatch: impl FnMut(WaylandInputBackend) -> Result<(), TendrilError>,
+) -> Result<(), TendrilError> {
+    match dispatch(*backend) {
+        Err(error)
+            if allow_fallback
+                && *backend == WaylandInputBackend::Ydotool
+                && error.code() == "ydotoold_unavailable" =>
+        {
+            *backend = WaylandInputBackend::Wtype;
+            dispatch(*backend)
+        }
+        result => result,
+    }
 }
 
 fn dispatch_action(
@@ -503,7 +516,13 @@ fn run_helper(
     action_index: Option<usize>,
     action: Option<&str>,
 ) -> Result<(), TendrilError> {
-    let output = Command::new(program).args(args).output().map_err(|error| {
+    let mut command = Command::new(program);
+    if program == WTYPE_BIN {
+        // Each wtype process creates a new virtual keyboard. On a headless seat
+        // clients need time to bind it before the first press, even a modifier.
+        command.args(["-s", "30"]);
+    }
+    let output = command.args(args).output().map_err(|error| {
         input_execution_error(
             "input_spawn_failed",
             format!("failed to spawn `{program}`: {error}"),
