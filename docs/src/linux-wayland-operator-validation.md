@@ -153,7 +153,9 @@ Expected success:
 - Tendril returns `status: success` with `action_count: 1`.
 - The `notes` field names which helper backed the dispatch (`ydotool` or `wtype`) and reminds you that Wayland focus transfer is compositor-mediated.
 
-For pointer events, ensure `ydotool` is installed and `ydotoold` is running, then exercise a click against a display target:
+On a headless seat with both helpers installed, point `YDOTOOL_SOCKET` at a nonexistent socket for a single run. With a text field focused, run `YDOTOOL_SOCKET=/nonexistent/ydotool.sock tendril --display 1 run --json 7`. Expect a single `7` and a note that Tendril switched to `wtype`. Each `wtype` invocation waits 30 ms for clients to recognize its virtual keyboard before sending input.
+
+Requests containing pointer events never fall back to `wtype`. Ensure `ydotool` is installed and `ydotoold` is running, then exercise a click against a display target:
 
 ```bash
 nix run .#tendril -- --display <display-id> run --json 'lclick(100,100)'
