@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["EdgeRequest"],"trait":["Edge","Touches"]};

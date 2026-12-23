@@ -116,110 +116,125 @@
 <a href=#116 id=116 data-nosnippet>116</a>    command: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;,
 <a href=#117 id=117 data-nosnippet>117</a>    error: <span class="kw-2">&amp;</span>TendrilError,
 <a href=#118 id=118 data-nosnippet>118</a>) {
-<a href=#119 id=119 data-nosnippet>119</a>    <span class="kw">let </span>reporter = Reporter::from_config(<span class="kw-2">&amp;</span>feedback_config(configured));
-<a href=#120 id=120 data-nosnippet>120</a>    <span class="kw">let </span><span class="kw-2">mut </span>event = FeedbackEvent::from_structured_error(FEEDBACK_COMPONENT, error);
-<a href=#121 id=121 data-nosnippet>121</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(command) = command {
-<a href=#122 id=122 data-nosnippet>122</a>        event = event.with_field(<span class="string">"command"</span>, command);
-<a href=#123 id=123 data-nosnippet>123</a>    }
-<a href=#124 id=124 data-nosnippet>124</a>    <span class="kw">let _ </span>= reporter.report(<span class="kw-2">&amp;</span>event);
-<a href=#125 id=125 data-nosnippet>125</a>}
-<a href=#126 id=126 data-nosnippet>126</a>
-<a href=#127 id=127 data-nosnippet>127</a><span class="attr">#[cfg(test)]
-<a href=#128 id=128 data-nosnippet>128</a></span><span class="kw">mod </span>tests {
-<a href=#129 id=129 data-nosnippet>129</a>    <span class="kw">use </span>super::{FEEDBACK_COMPONENT, feedback_config};
-<a href=#130 id=130 data-nosnippet>130</a>    <span class="kw">use </span>feedback_cli::ReportStrategy;
-<a href=#131 id=131 data-nosnippet>131</a>
-<a href=#132 id=132 data-nosnippet>132</a>    <span class="attr">#[test]
-<a href=#133 id=133 data-nosnippet>133</a>    </span><span class="kw">fn </span>feedback_is_disabled_when_unconfigured() {
-<a href=#134 id=134 data-nosnippet>134</a>        <span class="comment">// Without FEEDBACK_WEBHOOK_URL the reporter must be silent (no stderr
-<a href=#135 id=135 data-nosnippet>135</a>        // noise / no beads) so the default Tendril CLI behaviour is unchanged.
-<a href=#136 id=136 data-nosnippet>136</a>        // NB: this asserts the demotion logic on a config built directly to
-<a href=#137 id=137 data-nosnippet>137</a>        // avoid depending on ambient process env in the test runner.
-<a href=#138 id=138 data-nosnippet>138</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>config = feedback_cli::FeedbackConfig::from_env();
-<a href=#139 id=139 data-nosnippet>139</a>        config
-<a href=#140 id=140 data-nosnippet>140</a>            .component
-<a href=#141 id=141 data-nosnippet>141</a>            .get_or_insert_with(|| FEEDBACK_COMPONENT.to_owned());
-<a href=#142 id=142 data-nosnippet>142</a>        <span class="kw">if </span><span class="macro">matches!</span>(config.strategy, ReportStrategy::Stderr) {
-<a href=#143 id=143 data-nosnippet>143</a>            config.strategy = ReportStrategy::Disabled;
-<a href=#144 id=144 data-nosnippet>144</a>        }
-<a href=#145 id=145 data-nosnippet>145</a>        <span class="comment">// Either it was webhook-configured via ambient env, or it is Disabled.
-<a href=#146 id=146 data-nosnippet>146</a>        </span><span class="kw">let </span>ok = <span class="macro">matches!</span>(
-<a href=#147 id=147 data-nosnippet>147</a>            config.strategy,
-<a href=#148 id=148 data-nosnippet>148</a>            ReportStrategy::Disabled | ReportStrategy::Webhook(<span class="kw">_</span>)
-<a href=#149 id=149 data-nosnippet>149</a>        );
-<a href=#150 id=150 data-nosnippet>150</a>        <span class="macro">assert!</span>(ok, <span class="string">"unconfigured feedback must not default to stderr"</span>);
-<a href=#151 id=151 data-nosnippet>151</a>        <span class="macro">assert_eq!</span>(config.component.as_deref(), <span class="prelude-val">Some</span>(FEEDBACK_COMPONENT));
-<a href=#152 id=152 data-nosnippet>152</a>    }
-<a href=#153 id=153 data-nosnippet>153</a>
-<a href=#154 id=154 data-nosnippet>154</a>    <span class="attr">#[test]
-<a href=#155 id=155 data-nosnippet>155</a>    </span><span class="kw">fn </span>feedback_config_stamps_tendril_component() {
-<a href=#156 id=156 data-nosnippet>156</a>        <span class="kw">let </span>config = feedback_config(<span class="prelude-val">None</span>);
-<a href=#157 id=157 data-nosnippet>157</a>        <span class="macro">assert_eq!</span>(config.component.as_deref(), <span class="prelude-val">Some</span>(FEEDBACK_COMPONENT));
-<a href=#158 id=158 data-nosnippet>158</a>        <span class="macro">assert!</span>(
-<a href=#159 id=159 data-nosnippet>159</a>            !<span class="macro">matches!</span>(config.strategy, ReportStrategy::Stderr),
-<a href=#160 id=160 data-nosnippet>160</a>            <span class="string">"Tendril demotes the stderr fallback to Disabled"
-<a href=#161 id=161 data-nosnippet>161</a>        </span>);
-<a href=#162 id=162 data-nosnippet>162</a>    }
-<a href=#163 id=163 data-nosnippet>163</a>
-<a href=#164 id=164 data-nosnippet>164</a>    <span class="attr">#[test]
-<a href=#165 id=165 data-nosnippet>165</a>    </span><span class="kw">fn </span>project_config_feedback_strategy_is_preferred() {
-<a href=#166 id=166 data-nosnippet>166</a>        <span class="comment">// An explicit project-config strategy wins over the env fallback.
-<a href=#167 id=167 data-nosnippet>167</a>        </span><span class="kw">let </span>configured = feedback_cli::FeedbackConfig {
-<a href=#168 id=168 data-nosnippet>168</a>            strategy: ReportStrategy::Disabled,
-<a href=#169 id=169 data-nosnippet>169</a>            ..feedback_cli::FeedbackConfig::default()
-<a href=#170 id=170 data-nosnippet>170</a>        };
-<a href=#171 id=171 data-nosnippet>171</a>        <span class="kw">let </span>resolved = feedback_config(<span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>configured));
-<a href=#172 id=172 data-nosnippet>172</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(resolved.strategy, ReportStrategy::Disabled));
-<a href=#173 id=173 data-nosnippet>173</a>        <span class="macro">assert_eq!</span>(resolved.component.as_deref(), <span class="prelude-val">Some</span>(FEEDBACK_COMPONENT));
-<a href=#174 id=174 data-nosnippet>174</a>    }
-<a href=#175 id=175 data-nosnippet>175</a>
-<a href=#176 id=176 data-nosnippet>176</a>    <span class="attr">#[test]
-<a href=#177 id=177 data-nosnippet>177</a>    </span><span class="kw">fn </span>env_webhook_defaults_to_non_blocking() {
-<a href=#178 id=178 data-nosnippet>178</a>        <span class="comment">// bd-13c534: an env-driven webhook must not block the CLI exit. Build the
-<a href=#179 id=179 data-nosnippet>179</a>        // same shape feedback_config() produces for FEEDBACK_WEBHOOK_URL and
-<a href=#180 id=180 data-nosnippet>180</a>        // assert the non-blocking demotion, without depending on ambient env.
-<a href=#181 id=181 data-nosnippet>181</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>env = feedback_cli::FeedbackConfig {
-<a href=#182 id=182 data-nosnippet>182</a>            strategy: ReportStrategy::Webhook(feedback_cli::WebhookConfig {
-<a href=#183 id=183 data-nosnippet>183</a>                url: <span class="string">"https://example.invalid/feedback"</span>.to_owned(),
-<a href=#184 id=184 data-nosnippet>184</a>                ..feedback_cli::WebhookConfig::default()
-<a href=#185 id=185 data-nosnippet>185</a>            }),
-<a href=#186 id=186 data-nosnippet>186</a>            ..feedback_cli::FeedbackConfig::default()
-<a href=#187 id=187 data-nosnippet>187</a>        };
-<a href=#188 id=188 data-nosnippet>188</a>        <span class="kw">if let </span>ReportStrategy::Webhook(<span class="kw-2">ref mut </span>webhook) = env.strategy {
-<a href=#189 id=189 data-nosnippet>189</a>            webhook.blocking = <span class="bool-val">false</span>;
-<a href=#190 id=190 data-nosnippet>190</a>        }
-<a href=#191 id=191 data-nosnippet>191</a>        <span class="kw">match </span>env.strategy {
-<a href=#192 id=192 data-nosnippet>192</a>            ReportStrategy::Webhook(webhook) =&gt; {
-<a href=#193 id=193 data-nosnippet>193</a>                <span class="macro">assert!</span>(
-<a href=#194 id=194 data-nosnippet>194</a>                    !webhook.blocking,
-<a href=#195 id=195 data-nosnippet>195</a>                    <span class="string">"env webhook feedback must be non-blocking"
-<a href=#196 id=196 data-nosnippet>196</a>                </span>);
-<a href=#197 id=197 data-nosnippet>197</a>            }
-<a href=#198 id=198 data-nosnippet>198</a>            other =&gt; <span class="macro">panic!</span>(<span class="string">"expected webhook strategy, got {other:?}"</span>),
-<a href=#199 id=199 data-nosnippet>199</a>        }
-<a href=#200 id=200 data-nosnippet>200</a>    }
-<a href=#201 id=201 data-nosnippet>201</a>
-<a href=#202 id=202 data-nosnippet>202</a>    <span class="attr">#[test]
-<a href=#203 id=203 data-nosnippet>203</a>    </span><span class="kw">fn </span>webhook_from_base_url_appends_component_path() {
-<a href=#204 id=204 data-nosnippet>204</a>        <span class="comment">// bd-42a4d9: a shared base URL routes to `&lt;base&gt;/tendril`, trailing
-<a href=#205 id=205 data-nosnippet>205</a>        // slashes trimmed, so tendril feedback stays in its own hook namespace.
-<a href=#206 id=206 data-nosnippet>206</a>        </span><span class="kw">let </span>webhook = <span class="kw">super</span>::webhook_from_base_url(
-<a href=#207 id=207 data-nosnippet>207</a>            <span class="string">"http://helsinki.miku-owl.ts.net:11300/hooks/global/"</span>,
-<a href=#208 id=208 data-nosnippet>208</a>            <span class="prelude-val">Some</span>(<span class="string">"CACOPHONY_FEEDBACK_TOKEN"</span>.to_owned()),
-<a href=#209 id=209 data-nosnippet>209</a>        )
-<a href=#210 id=210 data-nosnippet>210</a>        .expect(<span class="string">"non-empty base should build a webhook"</span>);
-<a href=#211 id=211 data-nosnippet>211</a>        <span class="macro">assert_eq!</span>(
-<a href=#212 id=212 data-nosnippet>212</a>            webhook.url,
-<a href=#213 id=213 data-nosnippet>213</a>            <span class="macro">format!</span>(<span class="string">"http://helsinki.miku-owl.ts.net:11300/hooks/global/{FEEDBACK_COMPONENT}"</span>)
-<a href=#214 id=214 data-nosnippet>214</a>        );
-<a href=#215 id=215 data-nosnippet>215</a>        <span class="macro">assert_eq!</span>(
-<a href=#216 id=216 data-nosnippet>216</a>            webhook.token_env.as_deref(),
-<a href=#217 id=217 data-nosnippet>217</a>            <span class="prelude-val">Some</span>(<span class="string">"CACOPHONY_FEEDBACK_TOKEN"</span>)
-<a href=#218 id=218 data-nosnippet>218</a>        );
-<a href=#219 id=219 data-nosnippet>219</a>
-<a href=#220 id=220 data-nosnippet>220</a>        <span class="comment">// Empty / whitespace base stays unrouted (Disabled), not a bare `/tendril`.
-<a href=#221 id=221 data-nosnippet>221</a>        </span><span class="macro">assert!</span>(<span class="kw">super</span>::webhook_from_base_url(<span class="string">"   "</span>, <span class="prelude-val">None</span>).is_none());
-<a href=#222 id=222 data-nosnippet>222</a>        <span class="macro">assert!</span>(<span class="kw">super</span>::webhook_from_base_url(<span class="string">""</span>, <span class="prelude-val">None</span>).is_none());
-<a href=#223 id=223 data-nosnippet>223</a>    }
-<a href=#224 id=224 data-nosnippet>224</a>}
+<a href=#119 id=119 data-nosnippet>119</a>    <span class="kw">if </span>is_an_answer(error.code()) {
+<a href=#120 id=120 data-nosnippet>120</a>        <span class="kw">return</span>;
+<a href=#121 id=121 data-nosnippet>121</a>    }
+<a href=#122 id=122 data-nosnippet>122</a>    <span class="kw">let </span>reporter = Reporter::from_config(<span class="kw-2">&amp;</span>feedback_config(configured));
+<a href=#123 id=123 data-nosnippet>123</a>    <span class="kw">let </span><span class="kw-2">mut </span>event = FeedbackEvent::from_structured_error(FEEDBACK_COMPONENT, error);
+<a href=#124 id=124 data-nosnippet>124</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(command) = command {
+<a href=#125 id=125 data-nosnippet>125</a>        event = event.with_field(<span class="string">"command"</span>, command);
+<a href=#126 id=126 data-nosnippet>126</a>    }
+<a href=#127 id=127 data-nosnippet>127</a>    <span class="kw">let _ </span>= reporter.report(<span class="kw-2">&amp;</span>event);
+<a href=#128 id=128 data-nosnippet>128</a>}
+<a href=#129 id=129 data-nosnippet>129</a>
+<a href=#130 id=130 data-nosnippet>130</a><span class="doccomment">/// Refusals that are part of working on a desktop, and no fault of Tendril.
+<a href=#131 id=131 data-nosnippet>131</a></span><span class="kw">fn </span>is_an_answer(code: <span class="kw-2">&amp;</span>str) -&gt; bool {
+<a href=#132 id=132 data-nosnippet>132</a>    <span class="macro">matches!</span>(
+<a href=#133 id=133 data-nosnippet>133</a>        code,
+<a href=#134 id=134 data-nosnippet>134</a>        <span class="string">"person_busy"
+<a href=#135 id=135 data-nosnippet>135</a>            </span>| <span class="string">"stopped_by_person"
+<a href=#136 id=136 data-nosnippet>136</a>            </span>| <span class="string">"control_ambiguous"
+<a href=#137 id=137 data-nosnippet>137</a>            </span>| <span class="string">"control_changed"
+<a href=#138 id=138 data-nosnippet>138</a>            </span>| <span class="string">"control_not_found"
+<a href=#139 id=139 data-nosnippet>139</a>    </span>)
+<a href=#140 id=140 data-nosnippet>140</a>}
+<a href=#141 id=141 data-nosnippet>141</a>
+<a href=#142 id=142 data-nosnippet>142</a><span class="attr">#[cfg(test)]
+<a href=#143 id=143 data-nosnippet>143</a></span><span class="kw">mod </span>tests {
+<a href=#144 id=144 data-nosnippet>144</a>    <span class="kw">use </span>super::{FEEDBACK_COMPONENT, feedback_config};
+<a href=#145 id=145 data-nosnippet>145</a>    <span class="kw">use </span>feedback_cli::ReportStrategy;
+<a href=#146 id=146 data-nosnippet>146</a>
+<a href=#147 id=147 data-nosnippet>147</a>    <span class="attr">#[test]
+<a href=#148 id=148 data-nosnippet>148</a>    </span><span class="kw">fn </span>feedback_is_disabled_when_unconfigured() {
+<a href=#149 id=149 data-nosnippet>149</a>        <span class="comment">// Without FEEDBACK_WEBHOOK_URL the reporter must be silent (no stderr
+<a href=#150 id=150 data-nosnippet>150</a>        // noise / no beads) so the default Tendril CLI behaviour is unchanged.
+<a href=#151 id=151 data-nosnippet>151</a>        // NB: this asserts the demotion logic on a config built directly to
+<a href=#152 id=152 data-nosnippet>152</a>        // avoid depending on ambient process env in the test runner.
+<a href=#153 id=153 data-nosnippet>153</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>config = feedback_cli::FeedbackConfig::from_env();
+<a href=#154 id=154 data-nosnippet>154</a>        config
+<a href=#155 id=155 data-nosnippet>155</a>            .component
+<a href=#156 id=156 data-nosnippet>156</a>            .get_or_insert_with(|| FEEDBACK_COMPONENT.to_owned());
+<a href=#157 id=157 data-nosnippet>157</a>        <span class="kw">if </span><span class="macro">matches!</span>(config.strategy, ReportStrategy::Stderr) {
+<a href=#158 id=158 data-nosnippet>158</a>            config.strategy = ReportStrategy::Disabled;
+<a href=#159 id=159 data-nosnippet>159</a>        }
+<a href=#160 id=160 data-nosnippet>160</a>        <span class="comment">// Either it was webhook-configured via ambient env, or it is Disabled.
+<a href=#161 id=161 data-nosnippet>161</a>        </span><span class="kw">let </span>ok = <span class="macro">matches!</span>(
+<a href=#162 id=162 data-nosnippet>162</a>            config.strategy,
+<a href=#163 id=163 data-nosnippet>163</a>            ReportStrategy::Disabled | ReportStrategy::Webhook(<span class="kw">_</span>)
+<a href=#164 id=164 data-nosnippet>164</a>        );
+<a href=#165 id=165 data-nosnippet>165</a>        <span class="macro">assert!</span>(ok, <span class="string">"unconfigured feedback must not default to stderr"</span>);
+<a href=#166 id=166 data-nosnippet>166</a>        <span class="macro">assert_eq!</span>(config.component.as_deref(), <span class="prelude-val">Some</span>(FEEDBACK_COMPONENT));
+<a href=#167 id=167 data-nosnippet>167</a>    }
+<a href=#168 id=168 data-nosnippet>168</a>
+<a href=#169 id=169 data-nosnippet>169</a>    <span class="attr">#[test]
+<a href=#170 id=170 data-nosnippet>170</a>    </span><span class="kw">fn </span>feedback_config_stamps_tendril_component() {
+<a href=#171 id=171 data-nosnippet>171</a>        <span class="kw">let </span>config = feedback_config(<span class="prelude-val">None</span>);
+<a href=#172 id=172 data-nosnippet>172</a>        <span class="macro">assert_eq!</span>(config.component.as_deref(), <span class="prelude-val">Some</span>(FEEDBACK_COMPONENT));
+<a href=#173 id=173 data-nosnippet>173</a>        <span class="macro">assert!</span>(
+<a href=#174 id=174 data-nosnippet>174</a>            !<span class="macro">matches!</span>(config.strategy, ReportStrategy::Stderr),
+<a href=#175 id=175 data-nosnippet>175</a>            <span class="string">"Tendril demotes the stderr fallback to Disabled"
+<a href=#176 id=176 data-nosnippet>176</a>        </span>);
+<a href=#177 id=177 data-nosnippet>177</a>    }
+<a href=#178 id=178 data-nosnippet>178</a>
+<a href=#179 id=179 data-nosnippet>179</a>    <span class="attr">#[test]
+<a href=#180 id=180 data-nosnippet>180</a>    </span><span class="kw">fn </span>project_config_feedback_strategy_is_preferred() {
+<a href=#181 id=181 data-nosnippet>181</a>        <span class="comment">// An explicit project-config strategy wins over the env fallback.
+<a href=#182 id=182 data-nosnippet>182</a>        </span><span class="kw">let </span>configured = feedback_cli::FeedbackConfig {
+<a href=#183 id=183 data-nosnippet>183</a>            strategy: ReportStrategy::Disabled,
+<a href=#184 id=184 data-nosnippet>184</a>            ..feedback_cli::FeedbackConfig::default()
+<a href=#185 id=185 data-nosnippet>185</a>        };
+<a href=#186 id=186 data-nosnippet>186</a>        <span class="kw">let </span>resolved = feedback_config(<span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>configured));
+<a href=#187 id=187 data-nosnippet>187</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(resolved.strategy, ReportStrategy::Disabled));
+<a href=#188 id=188 data-nosnippet>188</a>        <span class="macro">assert_eq!</span>(resolved.component.as_deref(), <span class="prelude-val">Some</span>(FEEDBACK_COMPONENT));
+<a href=#189 id=189 data-nosnippet>189</a>    }
+<a href=#190 id=190 data-nosnippet>190</a>
+<a href=#191 id=191 data-nosnippet>191</a>    <span class="attr">#[test]
+<a href=#192 id=192 data-nosnippet>192</a>    </span><span class="kw">fn </span>env_webhook_defaults_to_non_blocking() {
+<a href=#193 id=193 data-nosnippet>193</a>        <span class="comment">// bd-13c534: an env-driven webhook must not block the CLI exit. Build the
+<a href=#194 id=194 data-nosnippet>194</a>        // same shape feedback_config() produces for FEEDBACK_WEBHOOK_URL and
+<a href=#195 id=195 data-nosnippet>195</a>        // assert the non-blocking demotion, without depending on ambient env.
+<a href=#196 id=196 data-nosnippet>196</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>env = feedback_cli::FeedbackConfig {
+<a href=#197 id=197 data-nosnippet>197</a>            strategy: ReportStrategy::Webhook(feedback_cli::WebhookConfig {
+<a href=#198 id=198 data-nosnippet>198</a>                url: <span class="string">"https://example.invalid/feedback"</span>.to_owned(),
+<a href=#199 id=199 data-nosnippet>199</a>                ..feedback_cli::WebhookConfig::default()
+<a href=#200 id=200 data-nosnippet>200</a>            }),
+<a href=#201 id=201 data-nosnippet>201</a>            ..feedback_cli::FeedbackConfig::default()
+<a href=#202 id=202 data-nosnippet>202</a>        };
+<a href=#203 id=203 data-nosnippet>203</a>        <span class="kw">if let </span>ReportStrategy::Webhook(<span class="kw-2">ref mut </span>webhook) = env.strategy {
+<a href=#204 id=204 data-nosnippet>204</a>            webhook.blocking = <span class="bool-val">false</span>;
+<a href=#205 id=205 data-nosnippet>205</a>        }
+<a href=#206 id=206 data-nosnippet>206</a>        <span class="kw">match </span>env.strategy {
+<a href=#207 id=207 data-nosnippet>207</a>            ReportStrategy::Webhook(webhook) =&gt; {
+<a href=#208 id=208 data-nosnippet>208</a>                <span class="macro">assert!</span>(
+<a href=#209 id=209 data-nosnippet>209</a>                    !webhook.blocking,
+<a href=#210 id=210 data-nosnippet>210</a>                    <span class="string">"env webhook feedback must be non-blocking"
+<a href=#211 id=211 data-nosnippet>211</a>                </span>);
+<a href=#212 id=212 data-nosnippet>212</a>            }
+<a href=#213 id=213 data-nosnippet>213</a>            other =&gt; <span class="macro">panic!</span>(<span class="string">"expected webhook strategy, got {other:?}"</span>),
+<a href=#214 id=214 data-nosnippet>214</a>        }
+<a href=#215 id=215 data-nosnippet>215</a>    }
+<a href=#216 id=216 data-nosnippet>216</a>
+<a href=#217 id=217 data-nosnippet>217</a>    <span class="attr">#[test]
+<a href=#218 id=218 data-nosnippet>218</a>    </span><span class="kw">fn </span>webhook_from_base_url_appends_component_path() {
+<a href=#219 id=219 data-nosnippet>219</a>        <span class="comment">// bd-42a4d9: a shared base URL routes to `&lt;base&gt;/tendril`, trailing
+<a href=#220 id=220 data-nosnippet>220</a>        // slashes trimmed, so tendril feedback stays in its own hook namespace.
+<a href=#221 id=221 data-nosnippet>221</a>        </span><span class="kw">let </span>webhook = <span class="kw">super</span>::webhook_from_base_url(
+<a href=#222 id=222 data-nosnippet>222</a>            <span class="string">"http://helsinki.miku-owl.ts.net:11300/hooks/global/"</span>,
+<a href=#223 id=223 data-nosnippet>223</a>            <span class="prelude-val">Some</span>(<span class="string">"CACOPHONY_FEEDBACK_TOKEN"</span>.to_owned()),
+<a href=#224 id=224 data-nosnippet>224</a>        )
+<a href=#225 id=225 data-nosnippet>225</a>        .expect(<span class="string">"non-empty base should build a webhook"</span>);
+<a href=#226 id=226 data-nosnippet>226</a>        <span class="macro">assert_eq!</span>(
+<a href=#227 id=227 data-nosnippet>227</a>            webhook.url,
+<a href=#228 id=228 data-nosnippet>228</a>            <span class="macro">format!</span>(<span class="string">"http://helsinki.miku-owl.ts.net:11300/hooks/global/{FEEDBACK_COMPONENT}"</span>)
+<a href=#229 id=229 data-nosnippet>229</a>        );
+<a href=#230 id=230 data-nosnippet>230</a>        <span class="macro">assert_eq!</span>(
+<a href=#231 id=231 data-nosnippet>231</a>            webhook.token_env.as_deref(),
+<a href=#232 id=232 data-nosnippet>232</a>            <span class="prelude-val">Some</span>(<span class="string">"CACOPHONY_FEEDBACK_TOKEN"</span>)
+<a href=#233 id=233 data-nosnippet>233</a>        );
+<a href=#234 id=234 data-nosnippet>234</a>
+<a href=#235 id=235 data-nosnippet>235</a>        <span class="comment">// Empty / whitespace base stays unrouted (Disabled), not a bare `/tendril`.
+<a href=#236 id=236 data-nosnippet>236</a>        </span><span class="macro">assert!</span>(<span class="kw">super</span>::webhook_from_base_url(<span class="string">"   "</span>, <span class="prelude-val">None</span>).is_none());
+<a href=#237 id=237 data-nosnippet>237</a>        <span class="macro">assert!</span>(<span class="kw">super</span>::webhook_from_base_url(<span class="string">""</span>, <span class="prelude-val">None</span>).is_none());
+<a href=#238 id=238 data-nosnippet>238</a>    }
+<a href=#239 id=239 data-nosnippet>239</a>}
 </code></pre></div></section></main></body></html>

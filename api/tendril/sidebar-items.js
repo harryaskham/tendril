@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["run"],"mod":["android","camera","capture","cli","clipboard","commands","config","discovery","elements","error","execution_lock","feedback","input","logging","model","platform","remote","update","wsl"]};
+window.SIDEBAR_ITEMS = {"fn":["run"],"mod":["android","camera","capture","cli","clipboard","commands","config","discovery","elements","error","execution_lock","feedback","input","logging","model","person","platform","remote","update","wsl"]};

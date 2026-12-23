@@ -125,11 +125,13 @@
 <h2 id="focus">Focus and the shared desktop</h2>
 <p>An agent often works on a desktop someone else is using. <code class="nb">run</code> therefore:</p>
 <ol class="steps">
+<li><h3>Lets them go first</h3><p>It starts when they have touched no key and no mouse for three seconds. If they do not pause in 30, it does nothing and returns <code class="nb">person_busy</code>. This and the next two steps are for macOS and X11.</p></li>
 <li><h3>Waits its turn</h3><p>A host-wide lock serialises every <code class="nb">run</code>, from any process or MCP server (see <a href="agents.html#lock">Agents</a>).</p></li>
-<li><h3>Records where you were</h3><p>On X11, the focused window and the pointer position.</p></li>
-<li><h3>Focuses the target and acts</h3><p>So keys and clicks reach the requested window, not whatever was on top.</p></li>
+<li><h3>Shows who is acting</h3><p>A red edge round the window has the agent’s name and what it is doing, from <code class="nb">--agent</code> and <code class="nb">--doing</code>. It never shows what is typed.</p></li>
+<li><h3>Focuses the target and acts</h3><p>So keys and clicks reach the requested window, not whatever was on top. Any key or movement of theirs stops the run at once, and <code class="nb">stopped_by_person</code> says how far it got.</p></li>
 <li><h3>Puts things back</h3><p>Focus and pointer are restored unless <code class="nb">--no-restore-focus</code> is given. Where an adapter cannot restore reliably yet, the run still succeeds and reports <code class="nb">focus_restored: false</code> with a note.</p></li>
 </ol>
+<figure class="fig"><img src="assets/shots/trail-edge.png" width="640" height="545" alt="The Trail log form with a red edge round its window. A label below reads: Birch is filling in the trail log. Any key or the mouse stops it."><figcaption>What the person sees while an agent types. The edge is in none of Tendril’s own pictures.</figcaption></figure>
 
 <h2 id="alias">Aliases instead of sessions</h2>
 <p>Tendril keeps no session, so it cannot remember a target. It can write a shell function that does:</p>
