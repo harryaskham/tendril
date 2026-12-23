@@ -25,7 +25,6 @@ Green surfaces:
 | Local lint / pre-merge gate | Ready | `scripts/pre-merge.sh` |
 | Changelog / semver | Ready | `CHANGELOG.md`, workspace version `0.0.4`; `tendril version` is read-only |
 | License declaration | Ready | `LICENSE`, workspace `license = "MIT"` |
-| Audio capture | Ready on Linux + macOS; probe-only on unwired lanes | `crates/tendril/src/listen.rs` drives real WAV capture (Linux PipeWire `pw-record`→`parecord`, PulseAudio `parecord`; macOS `afrecord` plus ffmpeg/avfoundation system loopback). Windows/Android and non-WAV formats fall back to a structured `probe_only` response |
 | Documentation publishing | Ready | `site/`, `scripts/site/build.py`, `scripts/check-site.py`, `scripts/build-docs.sh`, `.github/workflows/pages.yaml` |
 | Coverage enforcement | Follow-up | SPEC targets are documented, but no coverage gate is enforced in `flake.nix` or `scripts/pre-merge.sh` yet |
 
@@ -47,15 +46,10 @@ nix develop --command cargo clippy --workspace --all-targets --all-features -- -
 
 ## Known follow-ups
 
-1. **Extend audio artifact capture to the remaining platform lanes**
-   - Status: Linux (PipeWire/PulseAudio) and macOS (CoreAudio `afrecord`, plus ffmpeg/avfoundation system loopback) now emit real WAV artifacts via `crates/tendril/src/listen.rs`; unwired lanes and non-WAV formats return a structured `probe_only` response by design.
-   - Why: Windows/Android capture lanes and non-WAV output formats are still unimplemented.
-   - Action: wire recorders for the remaining platforms and add non-WAV format support, keeping the structured `probe_only` fallback for unsupported paths.
-
-2. **Enforce coverage targets in automation**
+1. **Enforce coverage targets in automation**
    - Why: the spec defines line/branch coverage goals, but the current pre-merge and tag-release surfaces do not measure them.
    - Action: add `cargo llvm-cov` or equivalent to `flake.nix`, `scripts/pre-merge.sh`, and the tagged release gate.
 
 ## Operator-facing status
 
-The repository is ready for handoff for the implemented `v0.0.4` scope. Build, test, lint, config, docs publication, repository-root Cargo installation, shared `updatable-cli` updates, and portable self-hosted release assets are connected and documented. Remaining work is explicit and bounded: Windows/Android audio capture lanes, non-WAV formats, and automated coverage enforcement.
+The repository is ready for handoff for the implemented `v0.0.4` scope. Build, test, lint, config, docs publication, repository-root Cargo installation, shared `updatable-cli` updates, and portable self-hosted release assets are connected and documented. Remaining work is explicit and bounded: automated coverage enforcement.

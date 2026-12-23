@@ -5,11 +5,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guide · discover, capture, act, verify</title>
-<meta name="description" content="The Tendril loop in practice: list targets, capture with coordinate scaling, list semantic elements, drive input with the run language, restore focus, record audio and make shell aliases.">
+<meta name="description" content="The Tendril loop in practice: list targets, capture with coordinate scaling, list semantic elements, drive input with the run language, restore focus and make shell aliases.">
 <meta name="theme-color" content="#0c0c0d">
 <meta name="color-scheme" content="light">
 <meta property="og:title" content="Guide · discover, capture, act, verify">
-<meta property="og:description" content="The Tendril loop in practice: list targets, capture with coordinate scaling, list semantic elements, drive input with the run language, restore focus, record audio and make shell aliases.">
+<meta property="og:description" content="The Tendril loop in practice: list targets, capture with coordinate scaling, list semantic elements, drive input with the run language, restore focus and make shell aliases.">
 <meta property="og:type" content="website">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="assets/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
@@ -36,7 +36,6 @@
 <li><a href="#elements">Semantic elements</a></li>
 <li><a href="#run">The run language</a></li>
 <li><a href="#focus">Focus and the shared desktop</a></li>
-<li><a href="#listen">Audio</a></li>
 <li><a href="#alias">Aliases instead of sessions</a></li>
 </ol></nav>
 <!-- /shell:rail -->
@@ -48,7 +47,7 @@
 
 <h2 id="list">Discover targets</h2>
 <pre><code><span class="ln"><span class="p">tendril list</span></span><span class="ln"><span class="o">platform: Linux / X11</span></span><span class="ln"><span class="o">permissions: 4</span></span><span class="ln"><span class="o">targets:</span></span><span class="ln"><span class="o">- Display 1 screen 1920x1080+0+0 scale=1/1 capture=true,<wbr> input=true</span></span><span class="ln"><span class="o">- Window 0x600003 Chromium-browser 1918x1053+1+22 scale=1/1 capture=true,<wbr> input=true title="Tendril Smoke Browser" app=Chromium-browser</span></span><span class="ln"><span class="o">- Window 0xe00003 Chromium-browser 797x587+125+94 scale=1/1 capture=true,<wbr> input=true title="Trail log" app=Chromium-browser</span></span><span class="ln"><span class="o">- Window 0x40000c XTerm 604x316+41+102 scale=1/1 capture=true,<wbr> input=true title="Tendril Headless Shell" app=XTerm</span></span></code></pre>
-<p>Targets are windows, displays and cameras. Each has an id, bounds, a scale factor and what it supports: capture, input and, for some, audio. With <code class="nb">--json</code> each target also carries its kind, title, application name and process id. Commands that act on a target take exactly one of <code>--window <var>ID</var></code> or <code>--display <var>ID</var></code>; <code class="nb">capture</code> also accepts <code>--camera <var>ID</var></code>.</p>
+<p>Targets are windows, displays and cameras. Each has an id, bounds, a scale factor and what it supports: capture and input. With <code class="nb">--json</code> each target also carries its kind, title, application name and process id. Commands that act on a target take exactly one of <code>--window <var>ID</var></code> or <code>--display <var>ID</var></code>; <code class="nb">capture</code> also accepts <code>--camera <var>ID</var></code>.</p>
 
 <h2 id="capture">Capture</h2>
 <pre><code><span class="ln"><span class="p">tendril --window 0xe00003 capture -o before.png</span></span><span class="ln"><span class="o">capture target: Window 0xe00003</span></span><span class="ln"><span class="o">platform: Linux / X11</span></span><span class="ln"><span class="o">original: 797x587</span></span><span class="ln"><span class="o">output: 512x377</span></span><span class="ln"><span class="o">resized: true</span></span><span class="ln"><span class="o">source_to_output: 512/797 x 377/587</span></span><span class="ln"><span class="o">output_to_source: 797/512 x 587/377</span></span><span class="ln"><span class="o">format: Png</span></span></code></pre>
@@ -117,9 +116,6 @@
 <li><h3>Focuses the target and acts</h3><p>So keys and clicks reach the requested window, not whatever was on top.</p></li>
 <li><h3>Puts things back</h3><p>Focus and pointer are restored unless <code class="nb">--no-restore-focus</code> is given. Where an adapter cannot restore reliably yet, the run still succeeds and reports <code class="nb">focus_restored: false</code> with a note.</p></li>
 </ol>
-
-<h2 id="listen">Audio</h2>
-<p><code class="nb">tendril listen</code> records WAV audio with PipeWire or PulseAudio on Linux and CoreAudio on macOS, writing a temporary file or <code>--output <var>PATH</var></code>; the envelope reports where. Elsewhere it reports capability and permission state only, as <code class="nb">probe_only</code>.</p>
 
 <h2 id="alias">Aliases instead of sessions</h2>
 <p>Tendril keeps no session, so it cannot remember a target. It can write a shell function that does:</p>

@@ -13,7 +13,7 @@ use crate::android::{AndroidAppSummary, AndroidDevice, AndroidDeviceSummary};
 use crate::capture::{execute_capture, render_capture_human};
 use crate::cli::{
     AliasCommand, CaptureCommand, ClipboardCommand, ClipboardGetCommand, ClipboardSetCommand,
-    ClipboardSubcommand, Command, ElementListCommand, ListCommand, ListenCommand, McpSubcommand,
+    ClipboardSubcommand, Command, ElementListCommand, ListCommand, McpSubcommand,
     PermissionsCommand, RunCommand, TendrilCli, UpdateCommand, WORKFLOW_HINT,
 };
 use crate::clipboard::{
@@ -27,20 +27,15 @@ use crate::execution_lock::{
     ExecutionLockRequest, acquire_execution_lock, default_execution_lock_path,
 };
 use crate::input::{execute_run, parse_input_definition, render_run_human};
-use crate::listen::{
-    ListenArtifact, ListenCaptureResult, ListenSkipReason, execute_listen_capture,
-};
 use crate::model::{
-    AliasInput, AliasOutput, AudioFormat, AudioSourceKind, AudioSourceSelector,
-    CameraCaptureOutput, CapabilitySet, CaptureInput, ElementListInput, ElementListOutput,
-    ListInput, ListOutput, ListenInput, RunInput, RunInputPayload, ShellKind, TargetDescriptor,
-    TargetKind, TargetSelector,
+    AliasInput, AliasOutput, CameraCaptureOutput, CapabilitySet, CaptureInput, ElementListInput,
+    ElementListOutput, ListInput, ListOutput, RunInput, RunInputPayload, ShellKind,
+    TargetDescriptor, TargetKind, TargetSelector,
 };
 use crate::platform::{
-    AdapterContext, AdapterInfo, AudioCapabilityReport, AudioProbeRequest,
-    AudioSourceKind as PlatformAudioSourceKind, Capability, CaptureTargetKind, PermissionKind,
-    PermissionRequestOutcome, PermissionState, PermissionStatus, PlatformAdapter, PlatformKind,
-    TargetDiscoveryRequest, adapter_for_context, request_macos_permissions,
+    AdapterContext, AdapterInfo, CaptureTargetKind, PermissionKind, PermissionRequestOutcome,
+    PermissionState, PermissionStatus, PlatformAdapter, PlatformKind, TargetDiscoveryRequest,
+    adapter_for_context, request_macos_permissions,
 };
 #[cfg(not(target_os = "windows"))]
 use crate::update::updater_config;
@@ -163,42 +158,6 @@ pub struct ClipboardSetRequest {
     pub serve_ms: Option<u64>,
 }
 
-/// MCP request wrapper for the `listen` tool.
-///
-/// Mirrors the CLI surface (`tendril listen --source ... --duration-ms ...
-/// --format ... -o <output>`) so MCP clients can capture audio without
-/// shelling out. Unlike the CLI's `ListenCommand`, this struct serializes
-/// `output` because MCP callers must be able to specify a write path
-/// explicitly — there is no shared filesystem context the way there is for
-/// a CLI invocation, so omitting it would silently fall back to a
-/// platform-temp path the caller cannot predict.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ListenRequest {
-    /// Audio source selector: `system`, `loopback`, `microphone`, or `device:<id>`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<String>,
-    /// Requested capture duration in milliseconds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub duration_ms: Option<u64>,
-    /// Requested audio format: `wav`, `flac`, or `opus`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub format: Option<String>,
-    /// Optional path to write the captured audio artifact to.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub output: Option<std::path::PathBuf>,
-}
-
-impl ListenRequest {
-    fn to_listen_command(&self) -> ListenCommand {
-        ListenCommand {
-            source: self.source.clone(),
-            duration_ms: self.duration_ms,
-            format: self.format.clone(),
-            output: self.output.clone(),
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HelpWorkflowStep {
     pub command: String,
@@ -224,23 +183,6 @@ pub struct HelpOutput {
     pub workflow_steps: Vec<HelpWorkflowStep>,
     pub commands: Vec<HelpCommandSummary>,
     pub examples: Vec<HelpExample>,
-    pub notes: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ListenResponse {
-    pub request: ListenInput,
-    pub adapter: AdapterInfo,
-    pub capability: AudioCapabilityReport,
-    pub execution: ListenExecutionStatus,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ListenExecutionStatus {
-    pub status: String,
-    pub artifact_available: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub artifact: Option<ListenArtifact>,
     pub notes: Vec<String>,
 }
 
@@ -343,9 +285,6 @@ fn dispatch_cli_command(
         Command::ListElements(command) => dispatch_list_elements_command(cli, command),
         Command::Capture(command) => dispatch_capture_command(cli, command, config),
         Command::Run(command) => dispatch_run_command(cli, command, config),
-        Command::Listen(command) => {
-            dispatch_listen_command(command, cli.json, &AdapterContext::detect())
-        }
         Command::Clipboard(command) => dispatch_clipboard_command(command, cli.json),
         Command::Alias(command) => dispatch_alias_command(cli, command),
         Command::Update(command) => dispatch_update_command(command, cli.json),
@@ -436,8 +375,7 @@ fn dispatch_android_cli_command(
                 render_run_human,
             ))
         }
-        Command::Listen(_)
-        | Command::Clipboard(_)
+        Command::Clipboard(_)
         | Command::Alias(_)
         | Command::Update(_)
         | Command::Version
@@ -824,21 +762,6 @@ fn build_tool_router() -> ToolRouter<CommandContext> {
         },
     );
     router.add_typed_tool(
-        "listen",
-        "Capture audio from the system loopback or microphone (probe-only on unwired platforms).",
-        |context: &CommandContext, command: ListenRequest| {
-            let cli_command = command.to_listen_command();
-            let input = build_listen_input(&cli_command)?;
-            let response = build_listen_response(
-                &input,
-                cli_command.output.as_deref(),
-                &context.adapter_context,
-            )?;
-            serde_json::to_value(response)
-                .map_err(|error| TendrilError::serialization(error.to_string()))
-        },
-    );
-    router.add_typed_tool(
         "clipboard_get",
         "Read text from the Linux/X11 clipboard or primary selection.",
         |_context: &CommandContext, command: ClipboardGetRequest| {
@@ -865,7 +788,7 @@ fn build_tool_router() -> ToolRouter<CommandContext> {
     );
     router.add_typed_tool(
         "permissions",
-        "Report Screen Recording, Accessibility, and Microphone permission status for the host platform.",
+        "Report Screen Recording, Accessibility and Camera permission status for the host platform.",
         |context: &CommandContext, _command: PermissionsCommand| {
             let adapter = context.adapter();
             let report = PermissionsReport {
@@ -951,7 +874,6 @@ fn model_target_from_platform(target: crate::platform::TargetDescriptor) -> Targ
         capabilities: CapabilitySet {
             capture: target.capture_supported,
             input: target.input_supported,
-            audio: false,
         },
         diagnostics: target.diagnostics,
         app_name: target.app_name,
@@ -1021,7 +943,6 @@ fn permission_kind_label(kind: PermissionKind) -> &'static str {
     match kind {
         PermissionKind::ScreenCapture => "Screen Recording",
         PermissionKind::Accessibility => "Accessibility (input control)",
-        PermissionKind::Microphone => "Microphone",
         PermissionKind::Camera => "Camera",
     }
 }
@@ -1184,10 +1105,6 @@ fn build_help_output() -> HelpOutput {
             HelpCommandSummary {
                 name: "alias".to_owned(),
                 description: "Emit a shell helper that pre-fills --window or --display.".to_owned(),
-            },
-            HelpCommandSummary {
-                name: "listen".to_owned(),
-                description: "Probe supported audio capture paths.".to_owned(),
             },
             HelpCommandSummary {
                 name: "update".to_owned(),
@@ -1587,259 +1504,6 @@ fn parse_bool_env(name: &'static str) -> Result<Option<bool>, TendrilError> {
         .transpose()
 }
 
-fn build_listen_input(command: &ListenCommand) -> Result<ListenInput, TendrilError> {
-    let defaults = ListenInput::default();
-    let input = ListenInput {
-        source: match command.source.as_deref() {
-            None => AudioSourceSelector {
-                kind: AudioSourceKind::System,
-                id: None,
-            },
-            Some(value)
-                if value.eq_ignore_ascii_case("system")
-                    || value.eq_ignore_ascii_case("loopback") =>
-            {
-                AudioSourceSelector {
-                    kind: AudioSourceKind::System,
-                    id: None,
-                }
-            }
-            Some(value)
-                if value.eq_ignore_ascii_case("microphone")
-                    || value.eq_ignore_ascii_case("mic") =>
-            {
-                AudioSourceSelector {
-                    kind: AudioSourceKind::Microphone,
-                    id: None,
-                }
-            }
-            Some(value) => {
-                if let Some((prefix, id)) = value.split_once(':') {
-                    if prefix.eq_ignore_ascii_case("device") {
-                        AudioSourceSelector {
-                            kind: AudioSourceKind::Device,
-                            id: Some(id.to_owned()),
-                        }
-                    } else {
-                        return Err(TendrilError::validation(format!(
-                            "unsupported audio source `{value}`; use `system`, `loopback`, `microphone`, or `device:<id>`"
-                        ))
-                        .with_code("invalid_listen_input")
-                        .with_field("source"));
-                    }
-                } else {
-                    return Err(TendrilError::validation(format!(
-                        "unsupported audio source `{value}`; use `system`, `loopback`, `microphone`, or `device:<id>`"
-                    ))
-                    .with_code("invalid_listen_input")
-                    .with_field("source"));
-                }
-            }
-        },
-        duration_ms: command.duration_ms.unwrap_or(defaults.duration_ms),
-        format: command
-            .format
-            .as_deref()
-            .map(parse_audio_format)
-            .transpose()?
-            .unwrap_or(defaults.format),
-    };
-    input.validate()?;
-    Ok(input)
-}
-
-fn dispatch_listen_command(
-    command: &ListenCommand,
-    json_mode: bool,
-    adapter_context: &AdapterContext,
-) -> Result<CommandOutput, TendrilError> {
-    let input = build_listen_input(command)?;
-    info!(
-        command = "listen",
-        source_kind = ?input.source.kind,
-        source_id = input.source.id.as_deref().unwrap_or(""),
-        duration_ms = input.duration_ms,
-        format = ?input.format,
-        "validated listen request"
-    );
-    let response = build_listen_response(&input, command.output.as_deref(), adapter_context)?;
-    Ok(render_listen_output(&response, json_mode))
-}
-
-fn build_listen_response(
-    input: &ListenInput,
-    output: Option<&Path>,
-    adapter_context: &AdapterContext,
-) -> Result<ListenResponse, TendrilError> {
-    let adapter = adapter_for_context(adapter_context.clone());
-    let adapter_info = adapter.info();
-    let capability = probe_listen_capability(input, adapter.as_ref())?;
-
-    // Attempt a real recording. Recorder-level failures or unsupported
-    // platforms degrade to the legacy probe-only response so callers always
-    // get the diagnostic envelope they relied on in v0.0.1.
-    let capture_result = execute_listen_capture(
-        input,
-        output,
-        adapter_info.platform,
-        adapter_info.audio_backend,
-    )?;
-
-    let execution = match capture_result {
-        ListenCaptureResult::Captured {
-            artifact,
-            mut notes,
-        } => {
-            notes.push(
-                "listen captured a real audio artifact; the JSON envelope reports its on-disk path."
-                    .to_owned(),
-            );
-            ListenExecutionStatus {
-                status: "captured".to_owned(),
-                artifact_available: true,
-                artifact: Some(artifact),
-                notes,
-            }
-        }
-        ListenCaptureResult::Skipped { reason, mut notes } => {
-            let prefix = match reason {
-                ListenSkipReason::UnsupportedPlatform => {
-                    "listen capture is not yet wired for this platform; returning probe-only diagnostics."
-                }
-                ListenSkipReason::UnsupportedFormat => {
-                    "listen capture currently emits only WAV; falling back to probe-only diagnostics."
-                }
-                ListenSkipReason::UnsupportedSource => {
-                    "listen capture does not yet drive this source kind; returning probe-only diagnostics."
-                }
-                ListenSkipReason::RecorderUnavailable => {
-                    "no usable audio recorder was found on PATH; returning probe-only diagnostics."
-                }
-            };
-            notes.insert(0, prefix.to_owned());
-            ListenExecutionStatus {
-                status: "probe_only".to_owned(),
-                artifact_available: false,
-                artifact: None,
-                notes,
-            }
-        }
-        ListenCaptureResult::Failed {
-            recorder,
-            message,
-            mut notes,
-        } => {
-            notes.insert(
-                0,
-                format!(
-                    "listen recorder `{recorder}` failed: {message}; returning probe-only diagnostics."
-                ),
-            );
-            ListenExecutionStatus {
-                status: "probe_only".to_owned(),
-                artifact_available: false,
-                artifact: None,
-                notes,
-            }
-        }
-    };
-
-    Ok(ListenResponse {
-        request: input.clone(),
-        adapter: adapter_info,
-        capability,
-        execution,
-    })
-}
-
-fn probe_listen_capability(
-    input: &ListenInput,
-    adapter: &dyn crate::platform::PlatformAdapter,
-) -> Result<AudioCapabilityReport, TendrilError> {
-    let adapter_info = adapter.info();
-    let request_value = serde_json::to_value(input)
-        .expect("listen input should always serialize for structured diagnostics");
-    let adapter_value = serde_json::to_value(&adapter_info)
-        .expect("adapter info should always serialize for structured diagnostics");
-
-    let platform_source = match input.source.kind {
-        AudioSourceKind::System => PlatformAudioSourceKind::SystemLoopback,
-        AudioSourceKind::Microphone => PlatformAudioSourceKind::Microphone,
-        AudioSourceKind::Device => {
-            return Err(TendrilError::unsupported_capability(
-                "audio_device_selection_not_implemented",
-                "explicit input-device selection is not implemented in the v0.0.1 listen surface",
-                Some(json!({
-                    "request": request_value,
-                    "adapter": adapter_value,
-                    "capability": Capability::AudioInputCapture,
-                    "suggested_action": "Use `--source microphone` for the shippable v0.0.1 slice. Explicit per-device binding remains a documented gap for a future adapter implementation."
-                })),
-            ));
-        }
-    };
-
-    adapter
-        .probe_audio_capture(&AudioProbeRequest {
-            source: platform_source,
-            duration_hint_ms: Some(input.duration_ms.try_into().unwrap_or(u32::MAX)),
-        })
-        .map_err(|error| {
-            TendrilError::from(error)
-                .with_detail_entry("request", request_value.clone())
-                .with_detail_entry("adapter", adapter_value.clone())
-        })
-}
-
-fn render_listen_output(response: &ListenResponse, json_mode: bool) -> CommandOutput {
-    if json_mode {
-        let envelope = JsonEnvelope::success_for("listen", &response);
-        CommandOutput::Json(
-            serde_json::to_value(envelope).expect("listen response envelope should serialize"),
-        )
-    } else {
-        let permission_lines = response
-            .capability
-            .permissions
-            .iter()
-            .map(|permission| {
-                format!(
-                    "- {:?}: {:?} ({})",
-                    permission.permission, permission.state, permission.summary
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        let notes = response.execution.notes.join(" ");
-        let artifact_line = match &response.execution.artifact {
-            Some(artifact) => format!(
-                "artifact: {} ({} bytes, {} Hz, {} ch, recorder={})\n",
-                artifact.path.display(),
-                artifact.byte_size,
-                artifact.sample_rate_hz,
-                artifact.channels,
-                artifact.recorder,
-            ),
-            None => String::new(),
-        };
-        CommandOutput::Human(format!(
-            "listen source: {:?}\nformat: {:?}\nduration_ms: {}\nplatform: {:?}\nsession: {:?}\naudio_backend: {:?}\nsupported_sample_rates_hz: {:?}\nsupported_channel_counts: {:?}\npermissions:\n{}\nstatus: {}\n{}notes: {}\n",
-            response.request.source,
-            response.request.format,
-            response.request.duration_ms,
-            response.adapter.platform,
-            response.adapter.session,
-            response.capability.backend,
-            response.capability.supported_sample_rates_hz,
-            response.capability.supported_channel_counts,
-            permission_lines,
-            response.execution.status,
-            artifact_line,
-            notes,
-        ))
-    }
-}
-
 fn build_alias_input(
     target: &TargetScope,
     command: &AliasCommand,
@@ -1942,19 +1606,6 @@ fn parse_image_format(value: &str) -> Result<crate::config::ImageFormat, Tendril
             "unsupported image format `{other}`; expected `png` or `jpeg`"
         ))
         .with_code("invalid_capture_input")
-        .with_field("format")),
-    }
-}
-
-fn parse_audio_format(value: &str) -> Result<AudioFormat, TendrilError> {
-    match value {
-        "wav" => Ok(AudioFormat::Wav),
-        "flac" => Ok(AudioFormat::Flac),
-        "opus" => Ok(AudioFormat::Opus),
-        other => Err(TendrilError::validation(format!(
-            "unsupported audio format `{other}`; expected `wav`, `flac`, or `opus`"
-        ))
-        .with_code("invalid_listen_input")
         .with_field("format")),
     }
 }
@@ -2084,10 +1735,9 @@ mod tests {
 
     use super::{
         AliasRequest, CaptureRequest, ClipboardGetRequest, ClipboardSetRequest, ElementListRequest,
-        ListRequest, ListenRequest, RunRequest, TargetScope, build_alias_input,
-        build_capture_input, build_clipboard_get_input, build_clipboard_set_input,
-        build_listen_input, build_listen_response, build_mcp_server, build_run_input, dispatch,
-        dispatch_listen_command, execute_alias, execute_list_elements, execute_list_with_adapter,
+        ListRequest, RunRequest, TargetScope, build_alias_input, build_capture_input,
+        build_clipboard_get_input, build_clipboard_set_input, build_mcp_server, build_run_input,
+        dispatch, execute_alias, execute_list_elements, execute_list_with_adapter,
         render_command_output, render_list_elements_human, render_list_human,
     };
     use super::{
@@ -2120,19 +1770,17 @@ mod tests {
         assert_eq!(bare.target.x11_display, None);
 
         // The AdapterContext builder threads the override and drops empty values.
-        let ctx =
-            crate::platform::AdapterContext::linux(crate::platform::DesktopSession::X11, None)
-                .with_x11_display(Some(":99".to_owned()));
+        let ctx = crate::platform::AdapterContext::linux(crate::platform::DesktopSession::X11)
+            .with_x11_display(Some(":99".to_owned()));
         assert_eq!(ctx.x11_display.as_deref(), Some(":99"));
-        let empty =
-            crate::platform::AdapterContext::linux(crate::platform::DesktopSession::X11, None)
-                .with_x11_display(Some(String::new()));
+        let empty = crate::platform::AdapterContext::linux(crate::platform::DesktopSession::X11)
+            .with_x11_display(Some(String::new()));
         assert_eq!(empty.x11_display, None);
     }
     use crate::cli::{
         AliasCommand, CaptureCommand, ClipboardGetCommand, ClipboardSetCommand, Command,
-        ListCommand, ListenCommand, McpCommand, McpSubcommand, PermissionsCommand, RunCommand,
-        TendrilCli, WORKFLOW_HINT,
+        ListCommand, McpCommand, McpSubcommand, PermissionsCommand, RunCommand, TendrilCli,
+        WORKFLOW_HINT,
     };
     use crate::clipboard::{
         ClipboardSelection, DEFAULT_CLIPBOARD_SERVE_MS, DEFAULT_CLIPBOARD_TIMEOUT_MS,
@@ -2141,12 +1789,10 @@ mod tests {
     use crate::error::TendrilError;
     use crate::input::{execute_run, render_run_human};
     use crate::model::{
-        AudioFormat, AudioSourceKind, Bounds, CaptureInput, ElementListInput, RunInput, ShellKind,
-        TargetSelector,
+        Bounds, CaptureInput, ElementListInput, RunInput, ShellKind, TargetSelector,
     };
     use crate::platform::{
-        AdapterContext, AdapterInfo, AudioBackend, AudioCapabilityProbe, AudioCapabilityReport,
-        AudioProbeRequest, CaptureAdapter, CaptureArtifact,
+        AdapterContext, AdapterInfo, CaptureAdapter, CaptureArtifact,
         CaptureRequest as PlatformCaptureRequest, CaptureTargetKind, DesktopSession,
         FeatureSupport, InputControlAdapter, InputOutcome, PermissionAdapter, PermissionKind,
         PermissionRequestOutcome, PermissionState, PermissionStatus, PlatformAdapter,
@@ -2166,7 +1812,7 @@ mod tests {
                     "accessibility missing",
                     "open settings",
                 ),
-                PermissionStatus::not_required(PermissionKind::Microphone, "mic not needed"),
+                PermissionStatus::not_required(PermissionKind::Camera, "camera not needed"),
             ],
         };
         let rendered = render_permissions_human(&report);
@@ -2174,7 +1820,7 @@ mod tests {
         assert!(rendered.contains("screen ok"));
         assert!(rendered.contains("Accessibility (input control): denied"));
         assert!(rendered.contains("-> open settings"));
-        assert!(rendered.contains("Microphone: not required"));
+        assert!(rendered.contains("Camera: not required"));
     }
 
     #[test]
@@ -2351,28 +1997,11 @@ mod tests {
         }
     }
 
-    impl AudioCapabilityProbe for FakeAdapter {
-        fn probe_audio_capture(
-            &self,
-            request: &AudioProbeRequest,
-        ) -> Result<AudioCapabilityReport, PlatformAdapterError> {
-            Ok(AudioCapabilityReport {
-                source: request.source,
-                backend: AudioBackend::Wasapi,
-                supported_sample_rates_hz: vec![48_000],
-                supported_channel_counts: vec![2],
-                permissions: Vec::new(),
-                notes: vec!["fake adapter probe".to_owned()],
-            })
-        }
-    }
-
     impl PlatformAdapter for FakeAdapter {
         fn info(&self) -> AdapterInfo {
             AdapterInfo {
                 platform: PlatformKind::Windows11,
                 session: DesktopSession::WindowsDesktop,
-                audio_backend: Some(AudioBackend::Wasapi),
                 stateless: true,
             }
         }
@@ -2693,7 +2322,6 @@ mod tests {
             "list_elements",
             "capture",
             "run",
-            "listen",
             "clipboard_get",
             "clipboard_set",
             "permissions",
@@ -2723,10 +2351,6 @@ mod tests {
             .iter()
             .find(|tool| tool.name == "run")
             .expect("run tool should be registered");
-        let listen = tools
-            .iter()
-            .find(|tool| tool.name == "listen")
-            .expect("listen tool should be registered");
         let clipboard_get = tools
             .iter()
             .find(|tool| tool.name == "clipboard_get")
@@ -2772,11 +2396,6 @@ mod tests {
                 .expect("run schema should serialize")
         );
         assert_eq!(
-            listen.input_schema,
-            serde_json::to_value(schemars::schema_for!(ListenRequest))
-                .expect("listen schema should serialize")
-        );
-        assert_eq!(
             clipboard_get.input_schema,
             serde_json::to_value(schemars::schema_for!(ClipboardGetRequest))
                 .expect("clipboard_get schema should serialize")
@@ -2815,64 +2434,6 @@ mod tests {
         .expect("clipboard set input should build");
         assert_eq!(set.selection, ClipboardSelection::Clipboard);
         assert_eq!(set.serve_ms, DEFAULT_CLIPBOARD_SERVE_MS);
-    }
-
-    #[test]
-    fn listen_input_parses_requested_source_duration_and_format() {
-        let input = build_listen_input(&ListenCommand {
-            source: Some("loopback".to_string()),
-            duration_ms: Some(1_500),
-            format: Some("flac".to_string()),
-            output: None,
-        })
-        .expect("listen input should build");
-
-        assert_eq!(input.source.kind, AudioSourceKind::System);
-        assert_eq!(input.duration_ms, 1_500);
-        assert_eq!(input.format, AudioFormat::Flac);
-    }
-
-    #[test]
-    fn listen_request_schema_includes_source_duration_and_format() {
-        let schema = serde_json::to_value(schemars::schema_for!(ListenCommand))
-            .expect("listen schema should serialize");
-
-        assert_eq!(schema["type"], "object");
-        assert!(schema["properties"].get("source").is_some());
-        assert!(schema["properties"].get("duration_ms").is_some());
-        assert!(schema["properties"].get("format").is_some());
-    }
-
-    #[test]
-    fn listen_probe_reports_probe_only_gap_on_unwired_platform() {
-        let response = build_listen_response(
-            &build_listen_input(&ListenCommand {
-                source: Some("system".to_string()),
-                duration_ms: Some(2_000),
-                format: Some("wav".to_string()),
-                output: None,
-            })
-            .expect("listen input should build"),
-            None,
-            &AdapterContext::windows11(),
-        )
-        .expect("windows loopback probe should succeed");
-
-        assert_eq!(response.capability.backend, AudioBackend::Wasapi);
-        // Windows is not yet wired for real capture, so it must continue to
-        // report the probe-only gap so callers do not assume an artifact.
-        assert_eq!(response.execution.status, "probe_only");
-        assert!(!response.execution.artifact_available);
-        assert!(response.execution.artifact.is_none());
-        assert!(
-            response
-                .execution
-                .notes
-                .iter()
-                .any(|note| note.contains("not yet wired")),
-            "expected an unsupported-platform note, got {:?}",
-            response.execution.notes
-        );
     }
 
     #[test]
@@ -3282,28 +2843,11 @@ mod tests {
             }
         }
 
-        impl AudioCapabilityProbe for WaylandMissingBackendsAdapter {
-            fn probe_audio_capture(
-                &self,
-                request: &AudioProbeRequest,
-            ) -> Result<AudioCapabilityReport, PlatformAdapterError> {
-                Ok(AudioCapabilityReport {
-                    source: request.source,
-                    backend: AudioBackend::PipeWire,
-                    supported_sample_rates_hz: vec![48_000],
-                    supported_channel_counts: vec![2],
-                    permissions: Vec::new(),
-                    notes: Vec::new(),
-                })
-            }
-        }
-
         impl PlatformAdapter for WaylandMissingBackendsAdapter {
             fn info(&self) -> AdapterInfo {
                 AdapterInfo {
                     platform: PlatformKind::Linux,
                     session: DesktopSession::Wayland,
-                    audio_backend: Some(AudioBackend::PipeWire),
                     stateless: true,
                 }
             }
@@ -3349,31 +2893,6 @@ mod tests {
         assert!(
             suggestion.contains("ydotool") || suggestion.contains("wtype"),
             "suggested_action should mention the helper tools to install, got: {suggestion}"
-        );
-    }
-
-    #[test]
-    fn cli_listen_json_error_is_structured_for_unimplemented_device_selection() {
-        let output = dispatch_listen_command(
-            &ListenCommand {
-                source: Some("device:mic-2".to_string()),
-                duration_ms: Some(1_000),
-                format: Some("wav".to_string()),
-                output: None,
-            },
-            true,
-            &AdapterContext::windows11(),
-        )
-        .expect_err("device-specific selection should remain a documented gap");
-
-        assert_eq!(
-            output.category(),
-            mcp_cli::ErrorCategory::UnsupportedCapability
-        );
-        assert_eq!(output.code(), "audio_device_selection_not_implemented");
-        assert_eq!(
-            output.details().expect("structured details")["request"]["source"]["id"],
-            "mic-2"
         );
     }
 

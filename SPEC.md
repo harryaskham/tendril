@@ -2,7 +2,7 @@
 
 ## Overview
 
-Tendril is a stateless Rust CLI for agent-driven desktop inspection and control across macOS, Linux, and Windows 11. Its primary purpose is to let agents discover interactive desktop targets, capture visual and optional audio state, and execute input sequences against those targets without requiring a background daemon.
+Tendril is a stateless Rust CLI for agent-driven desktop inspection and control across macOS, Linux, and Windows 11. Its primary purpose is to let agents discover interactive desktop targets, capture visual state, and execute input sequences against those targets without requiring a background daemon.
 
 The first launch target is **v0.0.1**, which must support:
 - listing desktops/displays/windows that can be targeted,
@@ -37,12 +37,12 @@ Tendril will be a Rust workspace with the following logical components:
 3. **core command/domain layer**
    - Defines typed command inputs, output models, validation rules, and serialization.
    - Keeps CLI and MCP execution paths identical.
-   - Owns shared concepts such as targets, captures, input actions, aliases, permissions, and audio sources.
+   - Owns shared concepts such as targets, captures, input actions, aliases and permissions.
 
 4. **platform adapter layer**
-   - macOS adapter using the most reliable native APIs available for screen capture, accessibility/input control, and audio capture.
+   - macOS adapter using the most reliable native APIs available for screen capture and accessibility/input control.
    - Linux adapter using the most reliable native APIs available per desktop/session stack.
-   - Windows 11 adapter using the most reliable native APIs available for capture, input injection, and audio capture.
+   - Windows 11 adapter using the most reliable native APIs available for capture and input injection.
    - Adapters must hide platform-specific details behind a stable internal interface.
 
 ### Statelessness model
@@ -69,8 +69,6 @@ The initial CLI surface will include:
   - `input-definition` may be:
     - a plain string literal to be typed using the safest appropriate platform path,
     - or a DSL sequence such as `hold(ctrl),c,release(ctrl),wait(1s),send("abc"),hold(ctrl),send("v")`.
-- `tendril listen ...`
-  - Captures system audio (loopback) or microphone/device input when supported and permitted.
 - `tendril alias ...`
   - Emits shell helper output so agents can source a pre-filled command wrapper for repeated targeting.
 - `tendril mcp stdio`
@@ -80,7 +78,7 @@ The initial CLI surface will include:
 
 #### Targeting
 
-- Targets include windows, displays/desktops, and audio sources where applicable.
+- Targets include windows, displays/desktops and cameras.
 - Target IDs must be stable for the duration of a single workflow but need not be durable across system restarts or app relaunches.
 - `list` output must include the metadata required for later commands: target kind, identifier, dimensions, scaling information, process/app title where available, and whether the target is capturable/actionable.
 
@@ -110,12 +108,6 @@ The initial CLI surface will include:
 - The runtime must inject small delays where required for reliability, or prefer native accessibility/input APIs when that is more robust.
 - The implementation should avoid stealing focus where possible, but correctness and supported platform capabilities take precedence. Where focus is required, the command result must say so.
 - Browser chrome shortcuts are not a semantic navigation guarantee. On Linux/X11 browser window targets, Tendril must not silently accept the known-unsafe `hold(ctrl),l,release(ctrl),send("URL"),Return` navigation pattern when the text looks like a URL; it must fail with structured remediation instructing agents to capture, click the visible address bar, type/select there, and recapture/verify before page interaction.
-
-#### Audio capture
-
-- Audio capture is in scope for the broader spec and may use loopback/system audio or microphone/input-device capture where supported.
-- If a platform or session does not support a requested capture path, Tendril must fail clearly with a structured capability error.
-- Audio capture must be permission-aware and explicit about source type, duration, format, and channel metadata.
 
 #### Alias generation
 
@@ -239,20 +231,6 @@ Expose Tendril’s command surface as MCP tools.
 - A parity test suite verifies that CLI invocation and MCP invocation return equivalent structured success/error payloads.
 - The `mcp-cli` crate can be used by a second sample command surface without hard-coding Tendril-specific types.
 
-### Feature 5: Audio capture
-
-Provide audio inspection support for system loopback and/or input devices when supported.
-
-#### Required behavior
-- Support explicit selection of loopback/system or microphone/input device capture where platform APIs permit.
-- Return structured capability/permission errors on unsupported paths.
-- Support machine-readable output describing capture source and metadata.
-
-#### Acceptance criteria
-- Capability probing distinguishes unsupported platform/session combinations from transient runtime failures.
-- The command surface clearly identifies source type, format, and duration settings.
-- This feature may ship after v0.0.1 if platform parity or permissions make it unsuitable for the first release, but it must be represented in the implementation plan.
-
 ### Feature 6: Alias generation
 
 Provide shell-level helpers for repeated targeting without introducing Tendril-managed session state.
@@ -344,7 +322,6 @@ The strategy will combine:
 - Use a controlled test harness for target-independent flows.
 - Use real platform APIs for smoke tests on self-hosted runners where allowed.
 - Verify that list → capture → run works end-to-end for at least one supported target per enabled platform lane.
-- Audio tests should include capability probing and format validation even if full loopback capture is not available in all CI environments.
 
 ### CI test pipeline
 
@@ -411,7 +388,7 @@ The strategy will combine:
 ## Security
 
 - Validate all user- and agent-supplied target IDs, coordinates, durations, formats, compression values, and device selectors.
-- Keep privilege boundaries explicit: Tendril should request only the permissions needed for capture/input/audio features.
+- Keep privilege boundaries explicit: Tendril should request only the permissions needed for capture and input.
 - Permission diagnostics must be clear and actionable per platform.
 - Tendril should not store secrets in config.
 - Commands that may affect user focus or inject input into a live target must be explicit and auditable.

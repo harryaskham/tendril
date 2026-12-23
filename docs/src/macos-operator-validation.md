@@ -180,7 +180,7 @@ On macOS this:
   (through the same `osascript` JXA ObjC bridge Tendril already uses for element
   discovery — no Rust FFI, so the workspace stays `unsafe_code = "forbid"`), and
 - opens the matching **System Settings > Privacy & Security** panes for Screen
-  Recording, Accessibility, and Microphone.
+  Recording and Accessibility.
 
 The JSON envelope's `data.requested[]` array reports, per permission, the
 actions attempted, the re-probed `state_after`, and an attribution `note`.
@@ -226,10 +226,6 @@ Typical operator-visible flow:
 5. Enable it, then rerun the command.
 
 If the prompt does not appear automatically, check the Accessibility settings pane directly.
-
-### Microphone
-
-This page focuses on `list`, `capture`, `run`, and MCP stdio, but if you later validate `listen --source microphone`, macOS should use **System Settings > Privacy & Security > Microphone** for that consent boundary.
 
 ## Troubleshooting
 

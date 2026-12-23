@@ -141,7 +141,6 @@ fn matching_targets(
                 match selector.kind() {
                     TargetKind::Window => "window",
                     TargetKind::Display => "display",
-                    TargetKind::AudioSource => "audio_source",
                 },
                 selector.id(),
             ));

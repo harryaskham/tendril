@@ -7,6 +7,13 @@ Tendril follows [Semantic Versioning](https://semver.org/). Release notes are cu
 
 ## [Unreleased]
 
+### Removed
+- `tendril listen`, its MCP tool, and the microphone in `tendril permissions` and `permissions --request`. Tendril sees and controls a desktop; it no longer records sound.
+- Captures and logs of past test runs under `summaries/`, about 79 MB. `scripts/tendril-headless.sh` now writes to `./tendril-artifacts`, which Git ignores, and no longer runs `git add`. `--no-git-add-artifacts` is gone with it.
+
+### Changed
+- The README is one page. Building, testing and releasing are in `docs/src/development.md`.
+
 ### Fixed
 - Release checksum staging no longer assumes `awk` is available in the minimal self-hosted runner PATH; shell-only digest extraction keeps tag repair dispatches portable across the release fleet (bd-598fb2).
 - Release binaries for Linux are static and run on any distribution, on x86-64 and ARM. Each target builds on a GitHub runner of its own kind, and the release appears only when every archive is there. 0.0.3 shipped its Linux archive as a Nix wrapper script (bd-11731d).

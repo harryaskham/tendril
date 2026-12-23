@@ -9,11 +9,10 @@ Tendril keeps its CLI intentionally small and agent-oriented.
 | `tendril list` | Discover windows, displays, and cameras (video capture devices) | Yes | Yes |
 | `tendril capture` | Capture a screenshot for a selected display/window, or a single frame from a `--camera` device | Yes | Yes |
 | `tendril run` | Execute text or input sequences against a selected target | Yes | Yes |
-| `tendril listen` | Capture WAV audio (PipeWire/PulseAudio on Linux, CoreAudio on macOS) and report capability/permission state | Yes | Yes |
 | `tendril alias` | Emit shell wrappers for repeated targeting | Yes | Not yet |
 | `tendril update [run|check|status]` | Update through the shared `updatable-cli` release flow | Yes (Linux/macOS) | Yes (Unix self-update tools) |
 | `tendril version` | Print the running Tendril version | Yes | Not yet |
-| `tendril permissions` | Report Screen Recording, Accessibility, Microphone, and Camera permission status with remediation guidance (read-only by default; no capture or input). Add `--request` (macOS, foreground sessions) to programmatically surface the OS prompts and open the matching System Settings panes | Yes | Not yet |
+| `tendril permissions` | Report Screen Recording, Accessibility and Camera permission status with remediation guidance (read-only by default; no capture or input). Add `--request` (macOS, foreground sessions) to programmatically surface the OS prompts and open the matching System Settings panes | Yes | Not yet |
 | `tendril mcp stdio` | Serve the typed MCP tool surface over stdio | N/A | N/A |
 
 ## Global flags

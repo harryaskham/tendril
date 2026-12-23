@@ -926,7 +926,6 @@ mod tests {
         AdapterInfo::from_context(&AdapterContext {
             platform: PlatformKind::Linux,
             session: DesktopSession::X11,
-            audio_backend: None,
             x11_display: None,
         })
     }
@@ -992,11 +991,11 @@ mod tests {
 
     #[test]
     fn clipboard_supported_only_on_linux_x11() {
-        ensure_x11_clipboard_supported(&AdapterContext::linux(DesktopSession::X11, None))
+        ensure_x11_clipboard_supported(&AdapterContext::linux(DesktopSession::X11))
             .expect("linux/x11 should be supported");
 
         for context in [
-            AdapterContext::linux(DesktopSession::Wayland, None),
+            AdapterContext::linux(DesktopSession::Wayland),
             AdapterContext::macos(),
             AdapterContext::windows11(),
         ] {

@@ -211,7 +211,6 @@ fn resolve_target(
                 match input.target.kind() {
                     crate::model::TargetKind::Window => "window",
                     crate::model::TargetKind::Display => "display",
-                    crate::model::TargetKind::AudioSource => "audio_source",
                 },
                 input.target.id(),
             )
@@ -1475,8 +1474,7 @@ mod tests {
         RunInputPayload, ScaleFactor, TargetSelector,
     };
     use crate::platform::{
-        AdapterInfo, AudioBackend, CaptureTargetKind, DesktopSession, PlatformKind,
-        TargetDescriptor,
+        AdapterInfo, CaptureTargetKind, DesktopSession, PlatformKind, TargetDescriptor,
     };
     use proptest::prelude::*;
 
@@ -1622,7 +1620,6 @@ mod tests {
         let wayland_info = AdapterInfo {
             platform: PlatformKind::Linux,
             session: DesktopSession::Wayland,
-            audio_backend: Some(AudioBackend::PipeWire),
             stateless: true,
         };
         reject_unsafe_browser_navigation_chord(
@@ -2136,7 +2133,6 @@ mod tests {
         AdapterInfo {
             platform: PlatformKind::Linux,
             session: DesktopSession::X11,
-            audio_backend: Some(AudioBackend::PipeWire),
             stateless: true,
         }
     }

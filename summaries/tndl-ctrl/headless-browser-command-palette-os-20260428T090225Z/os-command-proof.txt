@@ -1,1 +1,0 @@
-command-os-proof: browser command palette verified

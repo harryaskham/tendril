@@ -31,8 +31,8 @@ prompts.
   browser sandbox enabled.
 - Clean lifecycle commands: `start`, `env`, `inspect`, `reset`, `stop`,
   `smoke`, `firefox-upload`, and `file-upload-smoke`.
-- Smoke artifacts written to a git-trackable summaries directory by default:
-  `summaries/$CACOPHONY_AGENT/` or `summaries/manual/`.
+- Smoke artifacts written to `./tendril-artifacts` by default. Git ignores that
+  directory; `--artifact-dir` chooses another.
 
 The helper is intentionally process-scoped and disposable. It is not a Tendril
 daemon and it does not add hidden Tendril state. The only state file is the
@@ -81,26 +81,23 @@ What the smoke does:
    shortcuts.
 7. Captures the controlled browser window after input so the artifact visibly
    shows the typed value and confirmation banner.
-8. Writes artifacts under `summaries/<agent-id>/` and runs `git add` for that
-   directory unless `--no-git-add-artifacts` is set.
+8. Writes artifacts under `tendril-artifacts/`.
 9. Stops the sandbox when the smoke command started it.
 
 Expected artifacts:
 
 ```text
-summaries/<agent-id>/smoke-list.json
-summaries/<agent-id>/smoke-capture.json
-summaries/<agent-id>/smoke-run.json
-summaries/<agent-id>/smoke-xterm-shift-insert-run.json (when XTerm is available)
-summaries/<agent-id>/smoke-display.png
-summaries/<agent-id>/smoke-browser-after.png
-summaries/<agent-id>/smoke-browser-after-capture.json
-summaries/<agent-id>/smoke-manifest.txt
+tendril-artifacts/smoke-list.json
+tendril-artifacts/smoke-capture.json
+tendril-artifacts/smoke-run.json
+tendril-artifacts/smoke-xterm-shift-insert-run.json (when XTerm is available)
+tendril-artifacts/smoke-display.png
+tendril-artifacts/smoke-browser-after.png
+tendril-artifacts/smoke-browser-after-capture.json
+tendril-artifacts/smoke-manifest.txt
 ```
 
-The `.png` files are deliberately in `summaries/` rather than `/tmp`;
-Cacophony summary collectors and `/tmp/watch-captures.sh` can then surface the
-captures to the operator. The display capture proves the isolated desktop is
+The display capture proves the isolated desktop is
 reachable; the browser-after capture is the proof of in-browser control.
 
 ## Unicode `send(...)` smoke test
@@ -115,7 +112,7 @@ scripts/tendril-headless.sh \
   --browser firefox \
   --tendril-bin ./target/debug/tendril \
   --name unicode-send-smoke \
-  --artifact-dir "summaries/${CACOPHONY_AGENT:-manual}/unicode-send-smoke" \
+  --artifact-dir "tendril-artifacts/unicode-send-smoke" \
   unicode-send-smoke
 ```
 
@@ -142,7 +139,7 @@ scripts/tendril-headless.sh \
   --name clipboard-smoke \
   --browser firefox \
   --tendril-bin ./target/debug/tendril \
-  --artifact-dir "summaries/${CACOPHONY_AGENT:-manual}/clipboard-smoke" \
+  --artifact-dir "tendril-artifacts/clipboard-smoke" \
   clipboard-smoke
 ```
 
@@ -159,7 +156,7 @@ What the smoke proves:
 6. Copies the Firefox paste target back out and reads it with
    `tendril clipboard get --json`, proving the OS→browser transfer as well.
 7. Writes JSON, PNG, stderr, and manifest artifacts under the requested
-   `summaries/` directory.
+   `tendril-artifacts/` directory.
 
 Manual recipe after starting the environment:
 
@@ -199,7 +196,7 @@ scripts/tendril-headless.sh \
   --name page-text-clipboard-smoke \
   --browser firefox \
   --tendril-bin ./target/debug/tendril \
-  --artifact-dir "summaries/${CACOPHONY_AGENT:-manual}/page-text-clipboard-smoke" \
+  --artifact-dir "tendril-artifacts/page-text-clipboard-smoke" \
   page-text-clipboard-smoke
 ```
 
@@ -207,7 +204,7 @@ A DOM `copy` event alone is not considered proof: Firefox can dispatch the page
 event while the selected text is not the intended word, and an OS consumer still
 needs a live X11 `CLIPBOARD` owner. The smoke therefore writes page state,
 clipboard JSON, before/after captures, geometry, run envelope, and a manifest
-under `summaries/` and fails if any layer disagrees.
+under `tendril-artifacts/` and fails if any layer disagrees.
 
 ## Firefox contextmenu smoke test
 
@@ -222,7 +219,7 @@ scripts/tendril-headless.sh \
   --name contextmenu-smoke \
   --browser firefox \
   --tendril-bin ./target/debug/tendril \
-  --artifact-dir "summaries/${CACOPHONY_AGENT:-manual}/contextmenu-smoke" \
+  --artifact-dir "tendril-artifacts/contextmenu-smoke" \
   contextmenu-smoke
 ```
 
@@ -244,7 +241,7 @@ scripts/tendril-headless.sh \
   --name doubleclick-smoke \
   --browser firefox \
   --tendril-bin ./target/debug/tendril \
-  --artifact-dir "summaries/${CACOPHONY_AGENT:-manual}/doubleclick-smoke" \
+  --artifact-dir "tendril-artifacts/doubleclick-smoke" \
   doubleclick-smoke
 ```
 
@@ -266,7 +263,7 @@ scripts/tendril-headless.sh \
   --name hover-smoke \
   --browser firefox \
   --tendril-bin ./target/debug/tendril \
-  --artifact-dir "summaries/${CACOPHONY_AGENT:-manual}/hover-smoke" \
+  --artifact-dir "tendril-artifacts/hover-smoke" \
   hover-smoke
 ```
 
@@ -287,7 +284,7 @@ scripts/tendril-headless.sh \
   --name scroll-smoke \
   --browser firefox \
   --tendril-bin ./target/debug/tendril \
-  --artifact-dir "summaries/${CACOPHONY_AGENT:-manual}/scroll-smoke" \
+  --artifact-dir "tendril-artifacts/scroll-smoke" \
   scroll-smoke
 ```
 
@@ -309,10 +306,10 @@ Inspect targets without touching the real desktop:
 tendril --json list
 ```
 
-Capture the isolated display into the summaries directory:
+Capture the isolated display :
 
 ```bash
-mkdir -p "summaries/${CACOPHONY_AGENT:-manual}"
+mkdir -p "tendril-artifacts"
 display_id=$(tendril --json list | python3 -c '
 import json, sys
 for target in json.load(sys.stdin)["data"]["targets"]:
@@ -322,8 +319,7 @@ for target in json.load(sys.stdin)["data"]["targets"]:
 ')
 tendril --json --display "$display_id" capture \
   --max-width 1920 --max-height 1080 \
-  -o "summaries/${CACOPHONY_AGENT:-manual}/browser-task-display.png"
-git add "summaries/${CACOPHONY_AGENT:-manual}/browser-task-display.png"
+  -o "tendril-artifacts/browser-task-display.png"
 ```
 
 Run input against a discovered browser window:
@@ -341,10 +337,10 @@ for target in targets:
 # Capture first and choose the visible address bar coordinates in source-space.
 # In the default 1920x1080 headless browser, the bar is near the top chrome;
 # adjust from your capture instead of relying on a fixed page coordinate.
-tendril --json --window "$window_id" capture -o "summaries/${CACOPHONY_AGENT:-manual}/browser-before-nav.png"
+tendril --json --window "$window_id" capture -o "tendril-artifacts/browser-before-nav.png"
 tendril --json --window "$window_id" run \
   'lclick(<address_bar_x>,<address_bar_y>),hold(ctrl),a,release(ctrl),send("https://example.com"),Return,wait(1000ms)'
-tendril --json --window "$window_id" capture -o "summaries/${CACOPHONY_AGENT:-manual}/browser-after-nav.png"
+tendril --json --window "$window_id" capture -o "tendril-artifacts/browser-after-nav.png"
 ```
 
 Do not use `hold(ctrl),l,release(ctrl),send("URL"),Return` as the browser-navigation preflight on Linux/X11. Firefox can leave focus inside an existing page input even though Tendril successfully dispatched the chord, causing the URL to be typed into the page. Click the visible address bar and recapture/verify the page changed before continuing.
@@ -372,7 +368,7 @@ scripts/tendril-headless.sh \
   --name file-upload-smoke \
   --browser firefox \
   --tendril-bin ./target/debug/tendril \
-  --artifact-dir "summaries/${CACOPHONY_AGENT:-manual}/file-upload-smoke" \
+  --artifact-dir "tendril-artifacts/file-upload-smoke" \
   file-upload-smoke
 ```
 
@@ -397,7 +393,7 @@ scripts/tendril-headless.sh \
   --navigate-url 'file:///absolute/path/to/form.html' \
   --file-input-selector 'input[type="file"]' \
   --upload-file '/absolute/path/to/proof.txt' \
-  --helper-output "summaries/${CACOPHONY_AGENT:-manual}/firefox-upload-helper.json" \
+  --helper-output "tendril-artifacts/firefox-upload-helper.json" \
   firefox-upload
 
 window_id=$(tendril --json list | python3 -c '
@@ -409,7 +405,7 @@ for target in json.load(sys.stdin)["data"]["targets"]:
         break
 ')
 tendril --json --window "$window_id" capture \
-  -o "summaries/${CACOPHONY_AGENT:-manual}/firefox-upload-after.png"
+  -o "tendril-artifacts/firefox-upload-after.png"
 ```
 
 Reset or stop the environment:
@@ -430,7 +426,7 @@ scripts/tendril-headless.sh --name browser-task stop
 - Runtime logs stay under `$XDG_RUNTIME_DIR/tendril-headless/<name>/logs/` and
   are removed by `stop` unless `--keep-runtime` is supplied.
 - Smoke capture artifacts are refused if `--artifact-dir` points at `/tmp`,
-  `/var/tmp`, or `/run`; use a checkout-local summaries path for captures.
+  `/var/tmp`, or `/run`; use a directory that outlives the run.
 - If a browser exits before Tendril can discover it, the helper logs the early
   exit, preserves diagnostic excerpts for common Chromium crashpad/sandbox
   failures, tries the next auto-detected browser candidate when `--browser` was

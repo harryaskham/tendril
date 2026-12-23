@@ -6,7 +6,7 @@ DEFAULT_WIDTH="1920"
 DEFAULT_HEIGHT="1080"
 DEFAULT_DEPTH="24"
 DEFAULT_BASE_DIR="${XDG_RUNTIME_DIR:-/tmp}/tendril-headless"
-DEFAULT_ARTIFACT_DIR="${TENDRIL_HEADLESS_ARTIFACT_DIR:-summaries/${CACOPHONY_AGENT:-${CACO_AGENT_ID:-manual}}}"
+DEFAULT_ARTIFACT_DIR="${TENDRIL_HEADLESS_ARTIFACT_DIR:-tendril-artifacts}"
 
 NAME="$DEFAULT_NAME"
 WIDTH="$DEFAULT_WIDTH"
@@ -19,7 +19,6 @@ BROWSER_RENDERER_LIMIT="${TENDRIL_HEADLESS_BROWSER_RENDERER_LIMIT:-2}"
 BROWSER_STARTUP_GRACE="${TENDRIL_HEADLESS_BROWSER_STARTUP_GRACE:-3}"
 CHROMIUM_SANDBOX="${TENDRIL_HEADLESS_CHROMIUM_SANDBOX:-false}"
 KEEP_RUNTIME="false"
-GIT_ADD_ARTIFACTS="${TENDRIL_HEADLESS_GIT_ADD_ARTIFACTS:-true}"
 TENDRIL_BIN="${TENDRIL_HEADLESS_TENDRIL_BIN:-tendril}"
 BROWSER_BIN="${TENDRIL_HEADLESS_BROWSER:-}"
 COMMAND=""
@@ -79,7 +78,7 @@ Options:
   --browser <path>       Browser binary; otherwise auto-detect chromium/google-chrome/firefox.
                          Explicit browsers disable automatic browser fallback.
   --tendril-bin <path>   Tendril binary for smoke (default: tendril or $TENDRIL_HEADLESS_TENDRIL_BIN).
-  --artifact-dir <dir>   Smoke artifact directory (default: summaries/$CACOPHONY_AGENT or summaries/manual).
+  --artifact-dir <dir>   Smoke artifact directory (default: ./tendril-artifacts, which git ignores).
   --browser-renderers <n> Chromium renderer process cap (default: 2; set 0 to omit the flag).
                          Chromium sandboxing is disabled by default in this
                          disposable Xvfb sandbox; set TENDRIL_HEADLESS_CHROMIUM_SANDBOX=true to keep it.
@@ -89,7 +88,6 @@ Options:
                          CSS selector for firefox-upload (default: input[type="file"]).
   --navigate-url <url>   Optional URL to load before firefox-upload selects the file.
   --helper-output <path> Write firefox-upload JSON to a file instead of stdout.
-  --no-git-add-artifacts Do not run git add for smoke artifacts.
   --keep-runtime         Keep runtime files on stop.
   -h, --help             Show this help.
 
@@ -284,10 +282,6 @@ parse_args() {
         HELPER_OUTPUT="${2:-}"
         [[ -n "$HELPER_OUTPUT" ]] || fail "--helper-output requires a value"
         shift 2
-        ;;
-      --no-git-add-artifacts)
-        GIT_ADD_ARTIFACTS="false"
-        shift
         ;;
       --keep-runtime)
         KEEP_RUNTIME="true"
@@ -873,19 +867,9 @@ ensure_artifact_dir_safe() {
   local dir="$1"
   case "$dir" in
     /tmp|/tmp/*|/var/tmp|/var/tmp/*|/run|/run/*)
-      fail "smoke artifacts must not live in tmp/runtime storage; use --artifact-dir summaries/<agent-id> so Tendril captures are git-trackable"
+      fail "smoke artifacts must not live in tmp/runtime storage; use --artifact-dir with a directory that outlives the run"
       ;;
   esac
-}
-
-git_add_artifacts() {
-  local dir="$1"
-  if [[ "$GIT_ADD_ARTIFACTS" != "true" ]]; then
-    return 0
-  fi
-  if git rev-parse --show-toplevel >/dev/null 2>&1; then
-    git add -- "$dir" >/dev/null 2>&1 || log "could not git-add artifact directory $dir"
-  fi
 }
 
 preserve_runtime_logs() {
@@ -895,7 +879,6 @@ preserve_runtime_logs() {
   target="$artifact_dir/runtime-logs"
   mkdir -p "$target"
   cp -a "$runtime/logs/." "$target/" >/dev/null 2>&1 || true
-  git_add_artifacts "$target"
   log "preserved runtime logs under $target"
 }
 
@@ -1608,7 +1591,6 @@ resolution=${WIDTH}x${HEIGHT}x${DEPTH}
 runtime_dir=$dir
 artifacts=$artifact_dir
 EOF_MANIFEST
-  git_add_artifacts "$artifact_dir"
 
   log "smoke passed; artifacts: $artifact_dir/${NAME}-{list,capture,run,browser-after-capture}.json $artifact_dir/${NAME}-{display,browser-after}.png"
   if [[ "$started_here" == "true" ]]; then
@@ -2069,7 +2051,6 @@ os_to_browser_proof=$os_proof
 workflow=Firefox textarea Ctrl+C -> tendril clipboard get; tendril clipboard set -> Firefox Ctrl+V -> Firefox textarea Ctrl+C -> tendril clipboard get.
 artifacts=$artifact_dir
 EOF_MANIFEST
-  git_add_artifacts "$artifact_dir"
 
   log "clipboard smoke passed; artifacts are under $artifact_dir"
   if [[ "$started_here" == "true" ]]; then
@@ -2268,7 +2249,6 @@ unicode_proof=$unicode_proof
 workflow=Tendril send(...) typed non-ASCII proof text into Firefox via X11 clipboard fallback, clicked Submit, and Marionette read back the exact UTF-8 field value.
 artifacts=$artifact_dir
 EOF_MANIFEST
-  git_add_artifacts "$artifact_dir"
 
   log "Unicode send smoke passed; artifacts are under $artifact_dir"
   if [[ "$started_here" == "true" ]]; then
@@ -2584,7 +2564,6 @@ original_probe_artifact=${NAME}-richedit-original-page-state.json
 firefox_shortcut_note=The original minimal page has no Ctrl-B handler. On Firefox/Linux, Ctrl-B is browser chrome (Bookmarks sidebar) rather than a reliable native contenteditable bold command; real rich editors normally intercept the shortcut.
 artifacts=$artifact_dir
 EOF_MANIFEST
-  git_add_artifacts "$artifact_dir"
 
   log "contenteditable rich-editor Unicode send smoke passed; artifacts are under $artifact_dir"
   if [[ "$started_here" == "true" ]]; then
@@ -2717,7 +2696,6 @@ proof_file=$proof_file
 workflow=Tendril send(...) typed a shell command containing emoji, accented text, Greek pi, em dash, and checkmark into XTerm, pressed Return, and verified the generated file contained the exact UTF-8 text.
 artifacts=$artifact_dir
 EOF_MANIFEST
-  git_add_artifacts "$artifact_dir"
 
   log "XTerm Unicode command smoke passed; artifacts are under $artifact_dir"
   if [[ "$started_here" == "true" ]]; then
@@ -2916,7 +2894,6 @@ gesture=$gesture
 assertion=Firefox copy event reported the full textarea selection and tendril clipboard get returned the same proof text. This uses the text baseline y-coordinate; the original y=350 repro lands below the glyphs, fires a copy event with an empty textarea selection, and now receives an actionable clipboard_selection_unowned diagnostic.
 artifacts=$artifact_dir
 EOF_MANIFEST
-  git_add_artifacts "$artifact_dir"
 
   log "selection clipboard smoke passed; artifacts are under $artifact_dir"
   if [[ "$started_here" == "true" ]]; then
@@ -3222,7 +3199,6 @@ assertion=Firefox copy event reported the expected normal page text selection an
 diagnostic=The smoke treats a DOM copy event as insufficient by itself: it separately records window.getSelection() through Marionette and requires tendril clipboard get to read the same X11 CLIPBOARD text, guarding against the prior page event plus clipboard_selection_unowned failure mode.
 artifacts=$artifact_dir
 EOF_MANIFEST
-  git_add_artifacts "$artifact_dir"
 
   log "page-text clipboard smoke passed; artifacts are under $artifact_dir"
   if [[ "$started_here" == "true" ]]; then
@@ -3415,7 +3391,6 @@ gesture=drag(120,390,820,520),wait(900ms)
 assertion=Marionette page state reported mousedown, mousemove, mouseup, dragOk=true, and moveCount>=2.
 artifacts=$artifact_dir
 EOF_MANIFEST
-  git_add_artifacts "$artifact_dir"
 
   log "canvas drag smoke passed; artifacts are under $artifact_dir"
   if [[ "$started_here" == "true" ]]; then
@@ -3690,7 +3665,6 @@ gesture=scroll(220,420,8),wait(900ms)
 assertion=Marionette page state reported scrollObserved=true and nested scrollTop > 0.
 artifacts=$artifact_dir
 EOF_MANIFEST
-  git_add_artifacts "$artifact_dir"
 
   log "scroll smoke passed; artifacts are under $artifact_dir"
   if [[ "$started_here" == "true" ]]; then
@@ -3886,7 +3860,6 @@ gesture=dblclick(220,390),wait(900ms)
 assertion=Marionette page state reported doubleClickObserved=true, detail>=2, button=0, and title changed to Tendril Double Click Hit.
 artifacts=$artifact_dir
 EOF_MANIFEST
-  git_add_artifacts "$artifact_dir"
 
   log "double-click smoke passed; artifacts are under $artifact_dir"
   if [[ "$started_here" == "true" ]]; then
@@ -4170,7 +4143,6 @@ gesture=hover(220,390),wait(900ms)
 assertion=Marionette page state reported hoverObserved=true, mouseMoveObserved=true, cssHoverObserved=true, clickCount=0, and title changed to Tendril Hover Hit.
 artifacts=$artifact_dir
 EOF_MANIFEST
-  git_add_artifacts "$artifact_dir"
 
   log "hover smoke passed; artifacts are under $artifact_dir"
   if [[ "$started_here" == "true" ]]; then
@@ -4364,7 +4336,6 @@ gesture=rclick(220,390),wait(900ms)
 assertion=Marionette page state reported contextMenuObserved=true and title changed to Tendril Context Menu Hit.
 artifacts=$artifact_dir
 EOF_MANIFEST
-  git_add_artifacts "$artifact_dir"
 
   log "contextmenu smoke passed; artifacts are under $artifact_dir"
   if [[ "$started_here" == "true" ]]; then
@@ -4510,7 +4481,6 @@ proof_file=$artifact_dir/upload-source/upload-proof.txt
 native_chooser_result=no separate chooser target discovered after Tendril click; upload completed via Firefox Marionette helper.
 artifacts=$artifact_dir
 EOF_MANIFEST
-  git_add_artifacts "$artifact_dir"
 
   log "file-upload smoke passed; artifacts are under $artifact_dir"
   if [[ "$started_here" == "true" ]]; then

@@ -97,7 +97,6 @@ fn external_client_smoke_script_verifies_stdio_contract_against_built_binary() {
             "list_elements",
             "capture",
             "run",
-            "listen",
             "clipboard_get",
             "clipboard_set",
             "permissions",
@@ -112,7 +111,6 @@ fn external_client_smoke_script_verifies_stdio_contract_against_built_binary() {
     let list_elements_tool = tool(tools, "list_elements");
     let capture_tool = tool(tools, "capture");
     let run_tool = tool(tools, "run");
-    let listen_tool = tool(tools, "listen");
 
     let list_elements_properties = property_names(&list_elements_tool["inputSchema"]);
     assert_eq!(
@@ -158,12 +156,6 @@ fn external_client_smoke_script_verifies_stdio_contract_against_built_binary() {
             "window",
             "x11_display",
         ]
-    );
-
-    let listen_properties = property_names(&listen_tool["inputSchema"]);
-    assert_eq!(
-        listen_properties,
-        vec!["duration_ms", "format", "output", "source"]
     );
 
     let structured = &responses[2]["result"]["structuredContent"];

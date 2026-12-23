@@ -42,7 +42,7 @@ PAGES = [
      "capture screenshots, read accessibility elements, type, click and scroll, on Linux, macOS, Windows and Android."),
     ("guide.html", "Guide", "Guide · discover, capture, act, verify",
      "The Tendril loop in practice: list targets, capture with coordinate scaling, list semantic elements, drive "
-     "input with the run language, restore focus, record audio and make shell aliases."),
+     "input with the run language, restore focus and make shell aliases."),
     ("platforms.html", "Platforms", "Platforms · Linux, macOS, Windows, Android and remote",
      "What Tendril supports on each platform: X11 and Wayland backends, macOS permissions, native Windows, Android "
      "over ADB, SSH remotes, the WSL tunnel, a disposable headless desktop and runtime dependencies."),
@@ -67,7 +67,7 @@ REDIRECTS = {
     "cli/list.html": "guide.html#list",
     "cli/capture.html": "guide.html#capture",
     "cli/run.html": "guide.html#run",
-    "cli/listen.html": "guide.html#listen",
+    "cli/listen.html": "guide.html",
     "cli/alias.html": "guide.html#alias",
     "cli/remote.html": "platforms.html#remote",
     "cli/update.html": "reference.html#updates",

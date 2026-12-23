@@ -157,7 +157,6 @@ impl AndroidDevice {
             capabilities: CapabilitySet {
                 capture: true,
                 input: true,
-                audio: false,
             },
             diagnostics: Vec::new(),
             app_name: summary.model,
@@ -174,7 +173,6 @@ impl AndroidDevice {
                 capabilities: CapabilitySet {
                     capture: false,
                     input: true,
-                    audio: false,
                 },
                 diagnostics: Vec::new(),
                 app_name: Some(app.package.clone()),
@@ -770,7 +768,6 @@ fn android_adapter_info() -> AdapterInfo {
     AdapterInfo {
         platform: PlatformKind::Android,
         session: DesktopSession::AndroidDevice,
-        audio_backend: None,
         stateless: true,
     }
 }

@@ -73,7 +73,7 @@ impl TendrilCli {
     #[must_use]
     pub fn agent_help() -> String {
         format!(
-            "Tendril is a stateless desktop inspection and control CLI for agents.\n\nWorkflow:\n  1. list targets:    tendril list --json\n  2. remote targets:  tendril --remote me@box list --json\n  3. WSL host:        tendril --wsl-tunnel list --json\n  4. Android device:  tendril --android sgu24:5555 list --json\n  5. list elements:   tendril --window <id> list-elements --json\n  6. capture state:   tendril --window <id> capture --json\n  7. capture camera:  tendril --camera <id> capture -o /tmp/camera.png\n  8. save to file:    tendril --window <id> capture -o /tmp/screen.png\n  9. run input:       tendril --window <id> run 'send(\"hello\")'\n  10. click element:  tendril --window <id> run 'click(33)'\n  11. read clipboard: tendril clipboard get --json\n  12. reuse a target: eval \"$(tendril --window <id> alias --name desk)\"\n\nCommands:\n  list           Discover windows, displays, cameras, and Android devices\n  list-elements  Discover UI elements for a window/display or Android device\n  capture        Capture a screenshot or one camera frame\n  run            Type text or execute an input sequence against a target\n  clipboard      Read or serve Linux/X11 text selections for deterministic browser↔OS transfer\n  alias          Emit a shell helper that pre-fills --window/--display\n  listen         Probe supported audio capture paths\n  update         Update Tendril through the shared updatable-cli release flow\n  version        Print the running Tendril version\n  mcp            Serve Tendril over MCP stdio\n\nUse --json for machine-readable success/error envelopes.\nUse --remote user@host to proxy any invocation over ssh; Linux remotes auto-discover X11/Wayland session variables when SSH did not inherit them.\nUse -o/--output on capture to save the image directly to a file.\nUse --help on any subcommand for detailed flags.\n\n{WORKFLOW_HINT}\n"
+            "Tendril is a stateless desktop inspection and control CLI for agents.\n\nWorkflow:\n  1. list targets:    tendril list --json\n  2. remote targets:  tendril --remote me@box list --json\n  3. WSL host:        tendril --wsl-tunnel list --json\n  4. Android device:  tendril --android sgu24:5555 list --json\n  5. list elements:   tendril --window <id> list-elements --json\n  6. capture state:   tendril --window <id> capture --json\n  7. capture camera:  tendril --camera <id> capture -o /tmp/camera.png\n  8. save to file:    tendril --window <id> capture -o /tmp/screen.png\n  9. run input:       tendril --window <id> run 'send(\"hello\")'\n  10. click element:  tendril --window <id> run 'click(33)'\n  11. read clipboard: tendril clipboard get --json\n  12. reuse a target: eval \"$(tendril --window <id> alias --name desk)\"\n\nCommands:\n  list           Discover windows, displays, cameras, and Android devices\n  list-elements  Discover UI elements for a window/display or Android device\n  capture        Capture a screenshot or one camera frame\n  run            Type text or execute an input sequence against a target\n  clipboard      Read or serve Linux/X11 text selections for deterministic browser↔OS transfer\n  alias          Emit a shell helper that pre-fills --window/--display\n  update         Update Tendril through the shared updatable-cli release flow\n  version        Print the running Tendril version\n  mcp            Serve Tendril over MCP stdio\n\nUse --json for machine-readable success/error envelopes.\nUse --remote user@host to proxy any invocation over ssh; Linux remotes auto-discover X11/Wayland session variables when SSH did not inherit them.\nUse -o/--output on capture to save the image directly to a file.\nUse --help on any subcommand for detailed flags.\n\n{WORKFLOW_HINT}\n"
         )
     }
 }
@@ -90,8 +90,6 @@ pub enum Command {
     Capture(CaptureCommand),
     /// Execute input against a target.
     Run(RunCommand),
-    /// Capture audio from a supported source.
-    Listen(ListenCommand),
     /// Read or serve an OS clipboard/text selection.
     Clipboard(ClipboardCommand),
     /// Emit shell helpers for repeated targeting.
@@ -120,7 +118,6 @@ impl Command {
             Self::ListElements(_) => "list-elements",
             Self::Capture(_) => "capture",
             Self::Run(_) => "run",
-            Self::Listen(_) => "listen",
             Self::Clipboard(_) => "clipboard",
             Self::Alias(_) => "alias",
             Self::Update(_) => "update",
@@ -134,7 +131,7 @@ impl Command {
 /// Report input and screen-capture permission status for the active platform adapter.
 ///
 /// This is a read-only probe by default: it reports whether Screen Recording,
-/// Accessibility (input control), and Microphone access are granted, unknown,
+/// Accessibility (input control) and Camera access are granted, unknown,
 /// denied, or not required, along with remediation guidance. It performs no
 /// capture or input.
 ///
@@ -295,28 +292,6 @@ pub struct ClipboardSetCommand {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Args, Serialize, Deserialize, JsonSchema)]
-pub struct ListenCommand {
-    /// Audio source selector: `system`, `loopback`, `microphone`, or `device:<id>`.
-    #[arg(long)]
-    pub source: Option<String>,
-
-    /// Requested capture duration in milliseconds.
-    #[arg(long)]
-    pub duration_ms: Option<u64>,
-
-    /// Requested audio format: `wav`, `flac`, or `opus`.
-    #[arg(long)]
-    pub format: Option<String>,
-
-    /// Write the captured audio to a file at this path. When omitted, listen
-    /// allocates a temporary file on platforms that support real capture and
-    /// returns its path in the JSON envelope.
-    #[arg(short = 'o', long)]
-    #[serde(skip)]
-    pub output: Option<PathBuf>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Args, Serialize, Deserialize, JsonSchema)]
 pub struct AliasCommand {
     #[arg(long)]
     pub shell: Option<String>,
@@ -466,7 +441,6 @@ mod tests {
         assert_eq!(name_of(&["tendril", "list-elements"]), "list-elements");
         assert_eq!(name_of(&["tendril", "capture"]), "capture");
         assert_eq!(name_of(&["tendril", "run"]), "run");
-        assert_eq!(name_of(&["tendril", "listen"]), "listen");
         assert_eq!(name_of(&["tendril", "clipboard", "get"]), "clipboard");
         assert_eq!(name_of(&["tendril", "alias", "--name", "desk"]), "alias");
         assert_eq!(name_of(&["tendril", "update"]), "update");

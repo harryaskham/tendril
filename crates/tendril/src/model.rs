@@ -10,7 +10,6 @@ use crate::platform::{AdapterInfo, PermissionStatus, TargetCapabilityDiagnostic}
 pub enum TargetKind {
     Window,
     Display,
-    AudioSource,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,7 +104,6 @@ const fn gcd(mut a: u32, mut b: u32) -> u32 {
 pub struct CapabilitySet {
     pub capture: bool,
     pub input: bool,
-    pub audio: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,7 +129,6 @@ pub struct TargetDescriptor {
 pub struct ListInput {
     pub include_windows: bool,
     pub include_displays: bool,
-    pub include_audio_sources: bool,
     #[serde(default = "crate::model::default_true")]
     pub include_cameras: bool,
 }
@@ -141,7 +138,6 @@ impl Default for ListInput {
         Self {
             include_windows: true,
             include_displays: true,
-            include_audio_sources: false,
             include_cameras: true,
         }
     }
@@ -149,11 +145,7 @@ impl Default for ListInput {
 
 impl ListInput {
     pub fn validate(&self) -> Result<(), TendrilError> {
-        if self.include_windows
-            || self.include_displays
-            || self.include_audio_sources
-            || self.include_cameras
-        {
+        if self.include_windows || self.include_displays || self.include_cameras {
             Ok(())
         } else {
             Err(
@@ -586,81 +578,6 @@ pub struct RunOutput {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum AudioSourceKind {
-    System,
-    Microphone,
-    Device,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AudioSourceSelector {
-    pub kind: AudioSourceKind,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AudioFormat {
-    Wav,
-    Flac,
-    Opus,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ListenInput {
-    pub source: AudioSourceSelector,
-    pub duration_ms: u64,
-    pub format: AudioFormat,
-}
-
-impl Default for ListenInput {
-    fn default() -> Self {
-        Self {
-            source: AudioSourceSelector {
-                kind: AudioSourceKind::System,
-                id: None,
-            },
-            duration_ms: 5_000,
-            format: AudioFormat::Wav,
-        }
-    }
-}
-
-impl ListenInput {
-    pub fn validate(&self) -> Result<(), TendrilError> {
-        if self.duration_ms == 0 {
-            return Err(
-                TendrilError::validation("duration_ms must be greater than zero")
-                    .with_code("invalid_listen_input")
-                    .with_field("duration_ms"),
-            );
-        }
-
-        if matches!(self.source.kind, AudioSourceKind::Device)
-            && self.source.id.as_deref().unwrap_or_default().is_empty()
-        {
-            return Err(TendrilError::validation(
-                "device audio capture requires a device identifier",
-            )
-            .with_code("invalid_listen_input")
-            .with_field("source.id"));
-        }
-
-        Ok(())
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ListenOutput {
-    pub source: AudioSourceSelector,
-    pub duration_ms: u64,
-    pub format: AudioFormat,
-    pub channels: u8,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum ShellKind {
     Bash,
     Zsh,
@@ -753,7 +670,6 @@ fn validate_identifier(id: &str, kind: TargetKind) -> Result<(), TendrilError> {
             match kind {
                 TargetKind::Window => "window",
                 TargetKind::Display => "display",
-                TargetKind::AudioSource => "audio source",
             }
         ))
         .with_field("id"))
@@ -765,9 +681,8 @@ fn validate_identifier(id: &str, kind: TargetKind) -> Result<(), TendrilError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AdapterInfo, AliasInput, AudioFormat, AudioSourceKind, AudioSourceSelector,
-        CameraDescriptor, CaptureInput, ElementListInput, ImageFormat, InputAction, ListInput,
-        ListOutput, ListenInput, MAX_SCROLL_TICKS, ModifierKey, MouseButton, RunInput,
+        AdapterInfo, AliasInput, CameraDescriptor, CaptureInput, ElementListInput, ImageFormat,
+        InputAction, ListInput, ListOutput, MAX_SCROLL_TICKS, ModifierKey, MouseButton, RunInput,
         RunInputPayload, ScaleFactor, ShellKind, TargetSelector,
     };
 
@@ -854,24 +769,6 @@ mod tests {
     }
 
     #[test]
-    fn listen_validation_requires_device_identifier() {
-        let input = ListenInput {
-            source: AudioSourceSelector {
-                kind: AudioSourceKind::Device,
-                id: None,
-            },
-            duration_ms: 1_000,
-            format: AudioFormat::Wav,
-        };
-
-        let error = input
-            .validate()
-            .expect_err("device listen input should require an id");
-
-        assert_eq!(error.code(), "invalid_listen_input");
-    }
-
-    #[test]
     fn alias_validation_accepts_agent_friendly_name() {
         let input = AliasInput {
             target: TargetSelector::Window {
@@ -910,7 +807,6 @@ mod tests {
         let input = ListInput {
             include_windows: false,
             include_displays: false,
-            include_audio_sources: false,
             include_cameras: false,
         };
 

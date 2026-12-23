@@ -61,7 +61,6 @@ Tendril expects to run inside an active local desktop session for the current us
 - Tendril must run in the logged-in user's WindowServer session.
 - `list` and `capture` depend on **Screen Recording** consent.
 - `run` depends on **Accessibility** consent.
-- `listen --source microphone` depends on **Microphone** consent.
 
 ### Windows 11
 
@@ -75,7 +74,6 @@ The current stable tool names are:
 - `list`
 - `capture`
 - `run`
-- `listen`
 
 Those names are semver-relevant.
 
@@ -86,7 +84,6 @@ Those names are semver-relevant.
 | `list` | none | none | Discovers windows, displays, and cameras. |
 | `capture` | exactly one of `window`, `display`, or `camera` | `max_width`, `max_height`, `format`, `compression`, `timeout_ms` | Uses the same typed request model as CLI capture; camera frames use AVFoundation/V4L2/DirectShow through ffmpeg. |
 | `run` | exactly one of `window` or `display`, plus `input_definition` | `restore_focus`, `no_restore_focus`, `no_lock`, `lock_timeout_ms`, `lock_stale_ms`, `lock_path` | `input_definition` is the same text/DSL field accepted by CLI `run`, including pointer-local hover actions such as `move(x,y)` / `hover(x,y)`, double-click actions such as `dblclick(x,y)` / `doubleclick(x,y)`, and wheel actions such as `scroll(x,y,dy)`; focus-restoration and lock options mirror CLI `run` and default to restoring previous focus through the host-local execution queue. |
-| `listen` | none | `source`, `duration_ms`, `format`, `output` | Captures audio on supported backends or returns probe-only capability metadata. |
 
 Representative `tools/call` payloads:
 
@@ -108,7 +105,6 @@ The authoritative schema source for clients is the `tools/list` response emitted
 - `list` -> `ListCommand`
 - `capture` -> `CaptureRequest`
 - `run` -> `RunRequest`
-- `listen` -> `ListenRequest`
 
 Repository tests assert that those schemas stay aligned with the CLI-facing models, so contract drift is caught as a semver-relevant change.
 
