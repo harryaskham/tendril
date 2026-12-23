@@ -247,6 +247,15 @@
         # A real window on a private X display, driven by the packaged Tendril.
         # The pictures it took are the output.
         livePython = pkgs.python3.withPackages (python: [ python.pygobject3 ]);
+        # The packaged one starts its bus with a program that only NixOS has.
+        liveAccessibility = pkgs.at-spi2-core.overrideAttrs (old: {
+          mesonFlags = map
+            (flag:
+              if lib.hasPrefix "-Ddbus_daemon=" flag
+              then "-Ddbus_daemon=${pkgs.dbus}/bin/dbus-daemon"
+              else flag)
+            old.mesonFlags;
+        });
         live = pkgs.runCommand "tendril-live-check"
           {
             nativeBuildInputs = [
@@ -258,7 +267,7 @@
               pkgs.wrapGAppsHook3
               pkgs.xvfb
             ];
-            buildInputs = [ pkgs.at-spi2-core pkgs.gtk3 ];
+            buildInputs = [ liveAccessibility pkgs.gtk3 ];
             FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
             DBUS_SESSION_CONFIG = "${pkgs.dbus}/share/dbus-1/session.conf";
             TENDRIL = "${tendril}/bin/tendril";
@@ -266,7 +275,7 @@
           export HOME="$TMPDIR/home" XDG_RUNTIME_DIR="$TMPDIR/run"
           mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
           chmod 700 "$XDG_RUNTIME_DIR"
-          export XDG_DATA_DIRS="${pkgs.at-spi2-core}/share:$GSETTINGS_SCHEMAS_PATH:$XDG_DATA_DIRS"
+          export XDG_DATA_DIRS="${liveAccessibility}/share:$GSETTINGS_SCHEMAS_PATH:$XDG_DATA_DIRS"
           timeout 300 ${pkgs.bash}/bin/bash ${./scripts/live}/run.sh "$out"
         '';
       in

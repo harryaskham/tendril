@@ -2860,14 +2860,18 @@ ObjC.import('ApplicationServices');
     // the front. Failures here are non-fatal — we still activate the app and
     // let input dispatch proceed against whatever window is frontmost.
     try {{
-        var getWindowFn = null;
-        try {{
-            // _AXUIElementGetWindow is a private but widely-relied-upon helper
-            // that maps an AXUIElement to its CGWindowID. JXA cannot resolve it
-            // through `$.` lookup, so bind it explicitly.
-            getWindowFn = ObjC.bindFunction('_AXUIElementGetWindow', ['int', ['id', 'pointer']]);
-        }} catch (bindError) {{
-            getWindowFn = null;
+        // _AXUIElementGetWindow is a private but widely-relied-upon helper that maps an
+        // AXUIElement to its CGWindowID. JXA has to be told about it first.
+        ObjC.bindFunction('_AXUIElementGetWindow', ['int', ['id', 'pointer']]);
+
+        // JXA cannot read a struct that a C function fills in. The value's own description has
+        // the numbers: `{{value = x:300.000000 y:31.000000 type = kAXValueCGPointType}}`.
+        function numbers(element, name) {{
+            var ref = Ref();
+            if ($.AXUIElementCopyAttributeValue(element, $(name), ref) !== 0) return null;
+            var text = String(ObjC.unwrap(ObjC.castRefToObject(ref[0]).description));
+            var found = text.match(/value = [xw]:(-?[\d.]+) [yh]:(-?[\d.]+)/);
+            return found ? [Number(found[1]), Number(found[2])] : null;
         }}
 
         var axApp = $.AXUIElementCreateApplication(pid);
@@ -2878,52 +2882,32 @@ ObjC.import('ApplicationServices');
                 var nsWindows = ObjC.castRefToObject(windowsRef[0]);
                 var count = nsWindows.count;
                 var matched = null;
+                var nearest = null;
                 var bestScore = Infinity;
-                for (var i = 0; i < count; i += 1) {{
+                for (var i = 0; i < count && matched === null; i += 1) {{
                     var win = nsWindows.objectAtIndex(i);
-
-                    if (matched === null && getWindowFn !== null && targetWindowId >= 0) {{
-                        try {{
-                            var widRef = Ref('uint32', 0);
-                            var widErr = getWindowFn(win, widRef);
-                            if (widErr === 0 && widRef[0] === targetWindowId) {{
-                                matched = win;
-                                continue;
-                            }}
-                        }} catch (widLookupError) {{
-                            // ignore and fall back to bounds matching
-                        }}
-                    }}
-
                     try {{
-                        var posRef = Ref();
-                        var sizeRef = Ref();
-                        if ($.AXUIElementCopyAttributeValue(win, $('AXPosition'), posRef) !== 0) {{
-                            continue;
+                        var number = Ref('uint32', 0);
+                        if ($._AXUIElementGetWindow(win, number) === 0 && number[0] === targetWindowId) {{
+                            matched = win;
                         }}
-                        if ($.AXUIElementCopyAttributeValue(win, $('AXSize'), sizeRef) !== 0) {{
-                            continue;
-                        }}
-                        var posOut = $.CGPointMake(0, 0);
-                        var sizeOut = $.CGSizeMake(0, 0);
-                        // kAXValueCGPointType = 1, kAXValueCGSizeType = 2
-                        if (!$.AXValueGetValue(posRef[0], 1, Ref(posOut))) continue;
-                        if (!$.AXValueGetValue(sizeRef[0], 2, Ref(sizeOut))) continue;
-                        var dx = posOut.x - targetX;
-                        var dy = posOut.y - targetY;
-                        var dw = sizeOut.width - targetWidth;
-                        var dh = sizeOut.height - targetHeight;
-                        var score = dx * dx + dy * dy + dw * dw + dh * dh;
-                        if (score < bestScore) {{
-                            bestScore = score;
-                            if (matched === null) {{
-                                matched = win;
-                            }}
-                        }}
-                    }} catch (matchError) {{
-                        // continue scanning
+                    }} catch (widLookupError) {{
+                        // The bounds decide.
+                    }}
+                    var place = numbers(win, 'AXPosition');
+                    var size = numbers(win, 'AXSize');
+                    if (place === null || size === null) continue;
+                    var dx = place[0] - targetX;
+                    var dy = place[1] - targetY;
+                    var dw = size[0] - targetWidth;
+                    var dh = size[1] - targetHeight;
+                    var score = dx * dx + dy * dy + dw * dw + dh * dh;
+                    if (score < bestScore) {{
+                        bestScore = score;
+                        nearest = win;
                     }}
                 }}
+                if (matched === null) matched = nearest;
                 if (matched !== null) {{
                     $.AXUIElementPerformAction(matched, $('AXRaise'));
                 }}

@@ -342,12 +342,17 @@ fn macos_accessibility_listing_jxa(
     let target_y = target.bounds.y;
     let target_width = target.bounds.width;
     let target_height = target.bounds.height;
+    let window_id = match target.kind {
+        CaptureTargetKind::Window => target.id.parse::<i64>().unwrap_or(-1),
+        CaptureTargetKind::Display => -1,
+    };
     let include_offscreen = if include_offscreen { "true" } else { "false" };
     format!(
         r"ObjC.import('ApplicationServices');
 (function () {{
   var pid = {process_id};
   var target = {{ x: {target_x}, y: {target_y}, width: {target_width}, height: {target_height} }};
+  var targetWindowId = {window_id};
   var includeOffscreen = {include_offscreen};
   var maxElements = {MAX_MACOS_ELEMENTS};
   var app = $.AXUIElementCreateApplication(pid);
@@ -362,17 +367,12 @@ fn macos_accessibility_listing_jxa(
     if (err !== 0 || !ref[0]) return null;
     return ObjC.castRefToObject(ref[0]);
   }}
-  function point(value) {{
+  // JXA cannot read a struct that a C function fills in. The value's own description has the
+  // numbers: `{{value = x:300.000000 y:31.000000 type = kAXValueCGPointType}}`.
+  function numbers(value) {{
     if (!value) return null;
-    var p = $.CGPointMake(0, 0);
-    if (!$.AXValueGetValue(value, 1, Ref(p))) return null;
-    return {{ x: Math.round(p.x), y: Math.round(p.y) }};
-  }}
-  function size(value) {{
-    if (!value) return null;
-    var s = $.CGSizeMake(0, 0);
-    if (!$.AXValueGetValue(value, 2, Ref(s))) return null;
-    return {{ width: Math.round(s.width), height: Math.round(s.height) }};
+    var found = String(unwrap(value.description)).match(/value = [xw]:(-?[\d.]+) [yh]:(-?[\d.]+)/);
+    return found ? [Math.round(Number(found[1])), Math.round(Number(found[2]))] : null;
   }}
   function intersects(bounds) {{
     if (includeOffscreen || !bounds) return true;
@@ -400,9 +400,9 @@ fn macos_accessibility_listing_jxa(
     var title = textAttr(element, 'AXTitle');
     var desc = textAttr(element, 'AXDescription');
     var value = textAttr(element, 'AXValue');
-    var pos = point(attr(element, 'AXPosition'));
-    var sz = size(attr(element, 'AXSize'));
-    var bounds = (pos && sz) ? {{ x: pos.x, y: pos.y, width: sz.width, height: sz.height }} : null;
+    var place = numbers(attr(element, 'AXPosition'));
+    var size = numbers(attr(element, 'AXSize'));
+    var bounds = (place && size) ? {{ x: place[0], y: place[1], width: size[0], height: size[1] }} : null;
     // What a field holds is not its name.
     var name = title || desc || labelOf(element) || textAttr(element, 'AXPlaceholderValue') ||
                (role === 'statictext' ? value : null) ||
@@ -417,7 +417,20 @@ fn macos_accessibility_listing_jxa(
       walk(children.objectAtIndex(i), depth + 1, path.concat([name]));
     }}
   }}
-  walk(app, 0, []);
+  // Only the window asked for: another of the same program may lie over it.
+  function windowOf(app) {{
+    if (targetWindowId < 0) return null;
+    ObjC.bindFunction('_AXUIElementGetWindow', ['int', ['id', 'pointer']]);
+    var windows = attr(app, 'AXWindows');
+    for (var i = 0; windows && i < windows.count; i += 1) {{
+      var number = Ref('uint32', 0);
+      if ($._AXUIElementGetWindow(windows.objectAtIndex(i), number) === 0 && number[0] === targetWindowId) {{
+        return windows.objectAtIndex(i);
+      }}
+    }}
+    return null;
+  }}
+  walk(windowOf(app) || app, 0, []);
   return JSON.stringify(out);
 }}());
 "
@@ -905,7 +918,7 @@ fn run_atspi_accessibility_listing(
             let app_name = atspi_accessible_name(&client, application)
                 .filter(|name| !name.trim().is_empty())
                 .or_else(|| target.app_name.clone());
-            let mut visited = HashSet::new();
+            let mut visited = other_atspi_windows(&client, application, target);
             let root_path = app_name.clone().into_iter().collect::<Vec<_>>();
             walk_atspi_tree(
                 &client,
@@ -923,6 +936,54 @@ fn run_atspi_accessibility_listing(
     }
 
     Ok(elements)
+}
+
+/// The program's windows that are not the target, although they may lie over it.
+///
+/// They are told apart by title, and by place when several have the same. A window without a title
+/// is a menu or a list that belongs to another.
+#[cfg(target_os = "linux")]
+fn other_atspi_windows(
+    client: &AtspiClient,
+    application: &AtspiObjectRef,
+    target: &PlatformTargetDescriptor,
+) -> HashSet<String> {
+    if target.kind != CaptureTargetKind::Window {
+        return HashSet::new();
+    }
+    let title = target.title.as_deref().unwrap_or(&target.name);
+    let Ok(accessible) = client.accessible_proxy(application) else {
+        return HashSet::new();
+    };
+    let windows = atspi_children(&accessible)
+        .into_iter()
+        .filter_map(|window| {
+            let name = atspi_accessible_name(client, &window)?;
+            let bounds = atspi_component_extents(client, &window);
+            (!name.trim().is_empty()).then(|| (window.key(), name, bounds))
+        })
+        .collect::<Vec<_>>();
+    let distance = |bounds: &Option<Bounds>| {
+        bounds.as_ref().map_or(u64::MAX, |bounds| {
+            u64::from(bounds.x.abs_diff(target.bounds.x))
+                + u64::from(bounds.y.abs_diff(target.bounds.y))
+                + u64::from(bounds.width.abs_diff(target.bounds.width))
+                + u64::from(bounds.height.abs_diff(target.bounds.height))
+        })
+    };
+    let Some(this) = windows
+        .iter()
+        .filter(|(_, name, _)| name.trim() == title.trim())
+        .min_by_key(|(_, _, bounds)| distance(bounds))
+        .map(|(key, _, _)| key.clone())
+    else {
+        return HashSet::new();
+    };
+    windows
+        .into_iter()
+        .map(|(key, _, _)| key)
+        .filter(|key| *key != this)
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]

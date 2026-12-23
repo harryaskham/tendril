@@ -191,6 +191,12 @@ def names(form: subprocess.Popen, window: Window) -> None:
     expect("one of the two can then be pressed, and the refused run did nothing", window.says("Saved Quarry!"), window.controls())
     print(two["message"])
 
+    form.send_signal(signal.SIGHUP)
+    time.sleep(1)
+    window.run('fill("Trail", "Birch steps")', *FULL, "-o", str(OUT / "from-under.png"))
+    trail = window.control("Trail", "text", "textfield")
+    expect("a window under another of its program is brought up and used", trail["value"] == "Birch steps", window.controls())
+
 
 def closing(form: subprocess.Popen, window: Window) -> None:
     closed = window.run('click("Close")')

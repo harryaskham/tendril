@@ -7,6 +7,7 @@ final class Form: NSObject, NSApplicationDelegate, NSWindowDelegate {
         styleMask: [.titled, .closable], backing: .buffered, defer: false)
     var fields: [String: NSTextField] = [:]
     let status = NSTextField(labelWithString: "Not saved")
+    var oldLog: NSWindow?
     var signals: [DispatchSourceSignal] = []
     var saveButton: NSButton!
 
@@ -43,8 +44,22 @@ final class Form: NSObject, NSApplicationDelegate, NSWindowDelegate {
             _ = add("Discard", x: 28, y: 170, #selector(discard))
         }
         on(SIGUSR2) { [self] in _ = add("Save", x: 332, y: 122, #selector(save)) }
+        on(SIGHUP) { [self] in openOldLog() }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func openOldLog() {
+        let old = NSWindow(
+            contentRect: window.contentRect(forFrameRect: window.frame),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        old.isReleasedWhenClosed = false
+        old.title = "Old log"
+        let field = NSTextField(frame: NSRect(x: 112, y: 360, width: 420, height: 24))
+        field.setAccessibilityLabel("Trail")
+        old.contentView?.addSubview(field)
+        old.makeKeyAndOrderFront(nil)
+        oldLog = old
     }
 
     func add(_ title: String, x: CGFloat, y: CGFloat, _ action: Selector) -> NSButton {
