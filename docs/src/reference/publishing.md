@@ -16,25 +16,13 @@ Tendril publishes documentation as a static GitHub Pages site and publishes raw 
 
 ## Tag-only binary releases
 
-`.github/workflows/tag-release.yml` runs only for stable `vX.Y.Z` tag pushes. It first verifies that the tag exactly matches `[workspace.package].version` in `Cargo.toml`, then uses self-hosted runners for:
+`.github/workflows/tag-release.yml` runs for `vX.Y.Z` tags. It checks the tag against the version in `Cargo.toml`, builds `x86_64-linux` and `aarch64-linux` as static musl binaries and `aarch64-darwin` against the system libraries, each on a GitHub runner of that kind, and runs what it packed. The release is published once all three are there, with the version's section of `CHANGELOG.md` as its notes.
 
-- `x86_64-linux`
-- `aarch64-linux`
-- `aarch64-darwin`
-
-Native targets build the raw binary with:
-
-```bash
-nix develop --command cargo build --release --locked -p tendril --bin tendril
-```
-
-No native aarch64 Linux Actions runner is registered, so that lane runs the `aarch64-unknown-linux-musl` target with Nixpkgs' host-runnable cross Cargo, rustc, and musl compiler wrappers on a self-hosted x86_64 Nix runner. Avoiding rustup downloads and the heavyweight desktop dev shell prevents target-component/network failures and camera/browser packages from exhausting the build volume; the resulting static binary remains portable without requiring new flake outputs in the immutable tag. The workflow deliberately does **not** copy `nix build .#tendril` into release archives. The Nix package is wrapped for runtime dependencies and stores its real executable as `.tendril-wrapped`; that wrapper is valid in the Nix store but is not a portable `$HOME/.local/bin` update.
-
-On Darwin, release staging rewrites the Nix-provided libiconv reference to the ABI-compatible system `/usr/lib/libiconv.2.dylib` and refuses publication if any `/nix/store` linkage remains.
+The archives hold the plain Cargo binary. The Nix package is wrapped with the paths of its helper programs and only works from the Nix store.
 
 ## Updatable-cli asset contract
 
-Each self-hosted build publishes the exact `AssetStrategy::TendrilStyle` pair:
+Each build publishes the exact `AssetStrategy::TendrilStyle` pair:
 
 ```text
 tendril-<semver>-<target>.tar.gz
@@ -47,7 +35,7 @@ The tarball contains:
 tendril-<semver>-<target>/tendril
 ```
 
-Before upload, CI extracts that archive and runs `tendril version`, `tendril --version`, and `tendril update status` against the packaged executable. The release remains a draft until all three target archive/checksum pairs exist.
+Before upload, CI extracts that archive and runs `tendril version`, `tendril --version`, and `tendril update status` against the packaged executable.
 
 ## Local preview
 
