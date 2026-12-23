@@ -24,8 +24,9 @@ const LOOK_EVERY: Duration = Duration::from_millis(150);
 /// and what it brings comes later.
 const QUIET: Duration = Duration::from_millis(600);
 
-/// A colour channel has to move by more than this to count.
-const TOLERANCE: u8 = 8;
+/// A colour channel has to move by more than this to count. macOS darkens a window's title by 13 a
+/// while after the window came to the front, and nobody sees that.
+const TOLERANCE: u8 = 16;
 
 /// Differences are found in cells of this many pixels, then trimmed to the pixels that changed.
 const CELL: usize = 8;
@@ -585,6 +586,21 @@ mod tests {
                 height: 10
             }]
         );
+    }
+
+    #[test]
+    fn a_shade_nobody_would_notice_is_not_a_change() {
+        let title = |grey: u8| {
+            let mut picture = page(&[]);
+            for y in 11..23 {
+                for x in 85..134 {
+                    picture.put_pixel(x, y, Rgba([grey, grey, grey, 255]));
+                }
+            }
+            picture
+        };
+        assert!(changed_boxes(&title(89), &title(76)).is_empty());
+        assert_eq!(changed_boxes(&title(89), &title(69)).len(), 1);
     }
 
     #[test]
