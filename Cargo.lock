@@ -2208,7 +2208,7 @@ dependencies = [
 
 [[package]]
 name = "tendril"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -2238,11 +2238,11 @@ dependencies = [
 
 [[package]]
 name = "tendril-mac"
-version = "0.0.6"
+version = "0.0.7"
 
 [[package]]
 name = "tendril-win32"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "image",
  "windows-sys 0.61.2",
