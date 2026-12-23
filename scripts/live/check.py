@@ -150,6 +150,12 @@ def pictures(window: Window) -> None:
     expect("the commands print no base64", "image_base64" not in filled["picture"], filled["picture"])
     expect("the picture is in the file", (OUT / "filled.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n")
 
+    # A service that runs agents on a Mac may not search /usr/sbin, where `screencapture` is.
+    short = {**os.environ, "PATH": "/usr/bin:/bin"}
+    capture = [TENDRIL, "--json", "--window", window.id, "capture", "-o", str(OUT / "short-path.png")]
+    done = subprocess.run(capture, capture_output=True, text=True, timeout=60, env=short)
+    expect("a picture needs no long PATH", json.loads(done.stdout)["status"] == "success", done.stdout[:2000])
+
     nothing = window.still()
     expect("nothing changed, and it says so", nothing["summary"] == "Nothing changed.", nothing)
 

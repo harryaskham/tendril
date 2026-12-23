@@ -10,6 +10,10 @@ Tendril follows [Semantic Versioning](https://semver.org/). Release notes are cu
 ### Added
 - A window can be given by its title or program name, as in `--window "Trail log"`, when only one window has it. Part of the title is enough for `capture` and `list-elements`, not for `run`. If two fit, or none, nothing is done and the answer lists the windows with their ids.
 
+### Fixed
+- On macOS an agent gets pictures and camera names when the service that runs it does not search `/usr/sbin`, as launchd services often do not. `tendril permissions` said "unknown" there.
+- On macOS `list` and `permissions` ask whether pictures are allowed without taking one. Each took one pixel, which can light the recording dot in the menu bar.
+
 ## [0.0.6] - 2026-12-23
 
 ### Added

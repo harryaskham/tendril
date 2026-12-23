@@ -36,18 +36,19 @@ fn runtime_dependency_audit_mentions_every_spawned_program() {
         collect_string_literals_after(&source, "const YDOTOOL_BIN: &str = \"", &mut programs);
         collect_string_literals_after(&source, "const WTYPE_BIN: &str = \"", &mut programs);
         collect_string_literals_after(&source, "const FFMPEG_BIN: &str = \"", &mut programs);
+        collect_string_literals_after(&source, "const SCREENCAPTURE: &str = \"", &mut programs);
     }
 
     let expected_programs = [
+        "/usr/sbin/screencapture",
+        "/usr/sbin/system_profiler",
         "ffmpeg",
         "grim",
         "hyprctl",
         "open",
         "osascript",
         "ps",
-        "screencapture",
         "swaymsg",
-        "system_profiler",
         "wlr-randr",
         "wtype",
         "ydotool",
