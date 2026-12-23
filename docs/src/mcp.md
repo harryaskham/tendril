@@ -32,6 +32,8 @@ Those tools are backed by the same typed command models used by the CLI, which k
 | `wsl_tunnel: true` | the Windows desktop outside this WSL, or outside the one on `remote` |
 | `android: "SERIAL"` or `"auto"` | an Android device, through adb |
 
+The `window` argument takes an id from `list`, or a title or program name: see [A window by its name](cli/index.md#a-window-by-its-name).
+
 The `permissions` tool reports the host platform's Screen Recording, Accessibility and Camera permission status (granted / denied / unknown / not-required) with remediation guidance, so an MCP client can proactively check setup before a capture or input call fails. It is read-only and performs no capture or input.
 
 The `capture` tool accepts an optional `camera` argument (mutually exclusive with `window`/`display`) to grab a single frame from a video capture device discovered via the `list` tool's `cameras` array. It uses ffmpeg's AVFoundation backend on macOS, V4L2 on Linux, and DirectShow on Windows. macOS capture explicitly requests 30 fps to avoid ffmpeg's incompatible 29.97 fps default on cameras such as the Logitech C930e, with one advertised-rate retry for devices that do not support 30 fps.

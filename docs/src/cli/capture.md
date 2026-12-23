@@ -6,6 +6,7 @@ Use `tendril capture` to request a screenshot for a selected display/window or o
 
 ```bash
 tendril --window <id> capture --json --max-width 1280 --format png --compression 90
+tendril --window "Trail log" capture -o trail.png
 
 # Camera ids are listed under the `cameras` array/section.
 tendril list --json

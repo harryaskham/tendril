@@ -7,6 +7,9 @@ Tendril follows [Semantic Versioning](https://semver.org/). Release notes are cu
 
 ## [Unreleased]
 
+### Added
+- A window can be given by its title or program name, as in `--window "Trail log"`, when only one window has it. Part of the title is enough for `capture` and `list-elements`, not for `run`. If two fit, or none, nothing is done and the answer lists the windows with their ids.
+
 ## [0.0.6] - 2026-12-23
 
 ### Added
