@@ -695,7 +695,29 @@ pub trait CaptureAdapter {
 pub trait InputControlAdapter {
     fn input_support(&self) -> Result<FeatureSupport, PlatformAdapterError>;
 
-    fn execute_input(&self, _request: &InputRequest) -> Result<InputOutcome, TendrilError>;
+    fn execute_input(
+        &self,
+        request: &InputRequest,
+        steps: &dyn Steps,
+    ) -> Result<InputOutcome, TendrilError>;
+}
+
+/// What happens before each action of a run.
+pub trait Steps {
+    /// The actions to send for `action`, which may name a control that has to be found first. An
+    /// error stops the run before it.
+    fn ready(&self, index: usize, action: &InputAction) -> Result<Vec<InputAction>, TendrilError>;
+}
+
+/// Sends every action as it is.
+#[cfg(test)]
+pub(crate) struct AsGiven;
+
+#[cfg(test)]
+impl Steps for AsGiven {
+    fn ready(&self, _: usize, action: &InputAction) -> Result<Vec<InputAction>, TendrilError> {
+        Ok(vec![action.clone()])
+    }
 }
 
 pub trait PermissionAdapter {
@@ -1249,12 +1271,16 @@ impl InputControlAdapter for MacOsAdapter {
             ]))
     }
 
-    fn execute_input(&self, request: &InputRequest) -> Result<InputOutcome, TendrilError> {
+    fn execute_input(
+        &self,
+        request: &InputRequest,
+        steps: &dyn Steps,
+    ) -> Result<InputOutcome, TendrilError> {
         if let Some(outcome) = load_input_fixture(self.platform(), request)? {
             return Ok(outcome);
         }
 
-        execute_macos_input(self.platform(), request)
+        execute_macos_input(self.platform(), request, steps)
     }
 }
 
@@ -1457,7 +1483,11 @@ impl InputControlAdapter for LinuxAdapter {
         }
     }
 
-    fn execute_input(&self, request: &InputRequest) -> Result<InputOutcome, TendrilError> {
+    fn execute_input(
+        &self,
+        request: &InputRequest,
+        steps: &dyn Steps,
+    ) -> Result<InputOutcome, TendrilError> {
         if let Some(outcome) = load_input_fixture(self.platform(), request)? {
             return Ok(outcome);
         }
@@ -1467,6 +1497,7 @@ impl InputControlAdapter for LinuxAdapter {
             self.context.session,
             self.context.x11_display.as_deref(),
             request,
+            steps,
         )
     }
 }
@@ -1592,12 +1623,16 @@ impl InputControlAdapter for WindowsAdapter {
         ]))
     }
 
-    fn execute_input(&self, request: &InputRequest) -> Result<InputOutcome, TendrilError> {
+    fn execute_input(
+        &self,
+        request: &InputRequest,
+        steps: &dyn Steps,
+    ) -> Result<InputOutcome, TendrilError> {
         if let Some(outcome) = load_input_fixture(self.platform(), request)? {
             return Ok(outcome);
         }
 
-        execute_windows_input(self.platform(), request)
+        execute_windows_input(self.platform(), request, steps)
     }
 }
 
@@ -2174,10 +2209,11 @@ fn execute_linux_input(
     // Only the Linux X11 path reads the display.
     #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] x11_display: Option<&str>,
     request: &InputRequest,
+    steps: &dyn Steps,
 ) -> Result<InputOutcome, TendrilError> {
     match session {
         #[cfg(target_os = "linux")]
-        DesktopSession::X11 => x11::execute_input(platform, x11_display, request),
+        DesktopSession::X11 => x11::execute_input(platform, x11_display, request, steps),
         #[cfg(not(target_os = "linux"))]
         DesktopSession::X11 => Err(TendrilError::from(PlatformAdapterError::unsupported(
             Capability::InputControl,
@@ -2186,7 +2222,7 @@ fn execute_linux_input(
             "X11 input control is only available on Linux builds.",
             None,
         ))),
-        DesktopSession::Wayland => wayland_input::execute_input(platform, request),
+        DesktopSession::Wayland => wayland_input::execute_input(platform, request, steps),
         _ => Err(TendrilError::from(PlatformAdapterError::unsupported(
             Capability::InputControl,
             platform,
@@ -2200,6 +2236,7 @@ fn execute_linux_input(
 fn execute_macos_input(
     _platform: PlatformKind,
     request: &InputRequest,
+    steps: &dyn Steps,
 ) -> Result<InputOutcome, TendrilError> {
     let keyboard_input = request.text.is_some() || request.actions.iter().any(action_is_keyboard);
     let mut focus_required = keyboard_input || matches!(request.target, CaptureTargetKind::Window);
@@ -2273,10 +2310,12 @@ fn execute_macos_input(
     }
 
     for (action_index, action) in request.actions.iter().enumerate() {
-        let label = action_label(action);
-        dispatch_macos_action(request, action, action_index, &label)?;
-        if !matches!(action, InputAction::Wait { .. }) {
-            std::thread::sleep(reliability_delay());
+        for action in &steps.ready(action_index, action)? {
+            let label = action_label(action);
+            dispatch_macos_action(request, action, action_index, &label)?;
+            if !matches!(action, InputAction::Wait { .. }) {
+                std::thread::sleep(reliability_delay());
+            }
         }
     }
 
@@ -2357,9 +2396,9 @@ fn dispatch_macos_action(
             let script = macos_scroll_jxa_script(absolute_x, absolute_y, *dy);
             run_macos_osascript_jxa_for_input(&script, "dispatch", Some(action_index), Some(label))
         }
-        InputAction::ElementClick { .. } => Err(input_execution_error(
-            "unresolved_element_click_action",
-            "click(<element-id>) should be resolved to target coordinates before reaching the macOS input adapter".to_owned(),
+        InputAction::ElementClick { .. } | InputAction::Fill { .. } => Err(input_execution_error(
+            "unresolved_control_action",
+            "a named control should have been found before reaching the macOS input adapter".to_owned(),
             "dispatch",
             Some(action_index),
             Some(label),
@@ -2473,13 +2512,15 @@ impl WindowsRuntimeBackend for NativeWindowsRuntime {
 fn execute_windows_input(
     platform: PlatformKind,
     request: &InputRequest,
+    steps: &dyn Steps,
 ) -> Result<InputOutcome, TendrilError> {
-    execute_windows_input_with_runtime(platform, request, &WINDOWS_RUNTIME)
+    execute_windows_input_with_runtime(platform, request, steps, &WINDOWS_RUNTIME)
 }
 
 fn execute_windows_input_with_runtime(
     _platform: PlatformKind,
     request: &InputRequest,
+    steps: &dyn Steps,
     runtime: &dyn WindowsRuntimeBackend,
 ) -> Result<InputOutcome, TendrilError> {
     let keyboard_input = request.text.is_some() || request.actions.iter().any(action_is_keyboard);
@@ -2540,10 +2581,12 @@ fn execute_windows_input_with_runtime(
     }
 
     for (action_index, action) in request.actions.iter().enumerate() {
-        let label = action_label(action);
-        dispatch_windows_action_with_runtime(runtime, request, action, action_index, &label)?;
-        if !matches!(action, InputAction::Wait { .. }) {
-            std::thread::sleep(reliability_delay());
+        for action in &steps.ready(action_index, action)? {
+            let label = action_label(action);
+            dispatch_windows_action_with_runtime(runtime, request, action, action_index, &label)?;
+            if !matches!(action, InputAction::Wait { .. }) {
+                std::thread::sleep(reliability_delay());
+            }
         }
     }
 
@@ -2653,9 +2696,9 @@ fn dispatch_windows_action_with_runtime(
             Some(action_index),
             Some(label),
         )),
-        InputAction::ElementClick { .. } => Err(input_execution_error(
-            "unresolved_element_click_action",
-            "click(<element-id>) should be resolved to target coordinates before reaching the Windows input adapter".to_owned(),
+        InputAction::ElementClick { .. } | InputAction::Fill { .. } => Err(input_execution_error(
+            "unresolved_control_action",
+            "a named control should have been found before reaching the Windows input adapter".to_owned(),
             "dispatch",
             Some(action_index),
             Some(label),
@@ -2727,6 +2770,7 @@ fn action_is_keyboard(action: &InputAction) -> bool {
             | InputAction::Hold { .. }
             | InputAction::Release { .. }
             | InputAction::Send { .. }
+            | InputAction::Fill { .. }
     )
 }
 
@@ -3431,7 +3475,7 @@ fn x11_socket_available(path_exists: &dyn Fn(&std::path::Path) -> bool) -> bool 
 #[cfg(test)]
 mod tests {
     use super::{
-        AdapterContext, Bounds, CaptureAdapter, CaptureTargetKind, DesktopSession,
+        AdapterContext, AsGiven, Bounds, CaptureAdapter, CaptureTargetKind, DesktopSession,
         InputControlAdapter, InputRequest, LinuxAdapter, MacOsAdapter, ModifierKey, MouseButton,
         PermissionAdapter, PermissionKind, PermissionState, PlatformAdapter, PlatformAdapterError,
         PlatformKind, TargetDescriptor, TargetInventory, WAYLAND_PORTAL_FALLBACK_TIMEOUT_MS,
@@ -3761,9 +3805,13 @@ mod tests {
             ],
         };
 
-        let outcome =
-            execute_windows_input_with_runtime(PlatformKind::Windows11, &request, &runtime)
-                .expect("mocked windows input should succeed");
+        let outcome = execute_windows_input_with_runtime(
+            PlatformKind::Windows11,
+            &request,
+            &AsGiven,
+            &runtime,
+        )
+        .expect("mocked windows input should succeed");
 
         assert!(outcome.focus_required);
         assert!(outcome.focus_transferred);
@@ -3807,9 +3855,13 @@ mod tests {
             actions: Vec::new(),
         };
 
-        let outcome =
-            execute_windows_input_with_runtime(PlatformKind::Windows11, &request, &runtime)
-                .expect("mocked windows text input should succeed");
+        let outcome = execute_windows_input_with_runtime(
+            PlatformKind::Windows11,
+            &request,
+            &AsGiven,
+            &runtime,
+        )
+        .expect("mocked windows text input should succeed");
 
         assert!(outcome.focus_required);
         assert!(!outcome.focus_transferred);

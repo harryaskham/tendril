@@ -27,7 +27,7 @@ use crate::input::{relative_point_to_absolute, reliability_delay};
 use crate::model::{InputAction, ModifierKey, MouseButton};
 use crate::platform::{
     Capability, CapabilityErrorReason, InputOutcome, InputRequest, PlatformAdapterError,
-    PlatformKind,
+    PlatformKind, Steps,
 };
 
 /// Names of the helper binaries that this module knows how to drive.
@@ -102,6 +102,7 @@ pub(crate) fn missing_backend_error(platform: PlatformKind) -> PlatformAdapterEr
 pub(crate) fn execute_input(
     platform: PlatformKind,
     request: &InputRequest,
+    steps: &dyn Steps,
 ) -> Result<InputOutcome, TendrilError> {
     let capability = detect_backend();
     let Some(mut backend) = capability.preferred() else {
@@ -132,19 +133,21 @@ pub(crate) fn execute_input(
     } else {
         let mut held_modifiers = HashSet::new();
         for (action_index, action) in request.actions.iter().enumerate() {
-            let label = action_label(action);
-            dispatch_with_fallback(&mut backend, allow_fallback, |backend| {
-                dispatch_action(
-                    backend,
-                    request,
-                    action,
-                    action_index,
-                    &label,
-                    &mut held_modifiers,
-                )
-            })?;
-            if !matches!(action, InputAction::Wait { .. }) {
-                std::thread::sleep(reliability_delay());
+            for action in &steps.ready(action_index, action)? {
+                let label = action_label(action);
+                dispatch_with_fallback(&mut backend, allow_fallback, |backend| {
+                    dispatch_action(
+                        backend,
+                        request,
+                        action,
+                        action_index,
+                        &label,
+                        &mut held_modifiers,
+                    )
+                })?;
+                if !matches!(action, InputAction::Wait { .. }) {
+                    std::thread::sleep(reliability_delay());
+                }
             }
         }
         request.actions.len()
@@ -298,9 +301,9 @@ fn dispatch_action(
             Some(action_index),
             Some(label),
         )),
-        InputAction::ElementClick { .. } => Err(input_execution_error(
-            "unresolved_element_click_action",
-            "click(<element-id>) should be resolved to target coordinates before reaching the Wayland input adapter".to_owned(),
+        InputAction::ElementClick { .. } | InputAction::Fill { .. } => Err(input_execution_error(
+            "unresolved_control_action",
+            "a named control should have been found before reaching the Wayland input adapter".to_owned(),
             "dispatch",
             Some(action_index),
             Some(label),
@@ -588,6 +591,7 @@ fn request_has_pointer(request: &InputRequest) -> bool {
                 | InputAction::Drag { .. }
                 | InputAction::Scroll { .. }
                 | InputAction::ElementClick { .. }
+                | InputAction::Fill { .. }
         )
     })
 }
@@ -599,6 +603,7 @@ fn action_is_keyboard(action: &InputAction) -> bool {
             | InputAction::Hold { .. }
             | InputAction::Release { .. }
             | InputAction::Send { .. }
+            | InputAction::Fill { .. }
     )
 }
 

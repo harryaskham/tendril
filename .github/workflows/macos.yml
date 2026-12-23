@@ -61,3 +61,15 @@ jobs:
 
       - name: Smoke packaged Tendril version flow
         run: ./result/bin/tendril --version
+
+      - name: Drive a real window
+        run: scripts/live/run.sh live-pictures
+        env:
+          TENDRIL: ${{ github.workspace }}/result/bin/tendril
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-pictures-macos
+          path: live-pictures/
+          retention-days: 14

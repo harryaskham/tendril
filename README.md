@@ -14,7 +14,7 @@ It is one Rust program. There is no daemon and no session: every command stands 
 tendril list                                     # windows, displays and cameras, with their ids
 tendril --window 0xe00003 capture -o before.png  # a picture of one
 tendril --window 0xe00003 run -o after.png \
-  'lclick(300,45), send("Ridge loop"), lclick(300,107), send("14 km")'
+  'fill("Trail", "Ridge loop"), fill("Distance", "14 km")'
 ```
 
 ## Install
@@ -39,14 +39,16 @@ can type. `tendril permissions` says what is missing. Cameras need `ffmpeg`.
 | Read the buttons and fields | `tendril --window ID list-elements` |
 | Type | `tendril --window ID run 'send("hello"), Return'` |
 | Use the mouse | `tendril --window ID run 'lclick(72,354), scroll(220,420,8)'` |
-| Press a control you listed | `tendril --window ID run 'click(33)'` |
+| Press a button | `tendril --window ID run 'click("Save")'` |
+| Fill in a field | `tendril --window ID run 'fill("Title", "Ridge loop")'` |
 | See what that changed | the first line of `run` says; `-o after.png` shows it in red boxes |
 | Do any of it elsewhere | add `--remote user@host`, `--wsl-tunnel` or `--android SERIAL` |
 
 Add `--json` for structured results and errors.
 
 On a desktop someone is using, Tendril runs one input sequence at a time and puts focus and
-the pointer back afterwards. It refuses text that looks like a mistyped command.
+the pointer back afterwards. If two controls are called Save, or none is, it presses nothing
+and lists what it found. It refuses text that looks like a mistyped command.
 
 ## From an agent
 
