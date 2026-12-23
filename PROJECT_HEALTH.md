@@ -2,7 +2,7 @@
 
 ## Handoff summary
 
-Tendril is in a handoff-ready state for the `v0.0.5` slice.
+Tendril is in a handoff-ready state for the `v0.0.6` slice.
 
 Green surfaces:
 - approved product contract lives in [`SPEC.md`](SPEC.md),
@@ -23,7 +23,7 @@ Green surfaces:
 | Packaging / release | Ready | `.github/workflows/tag-release.yml`, `scripts/stage-release-artifacts.sh`, `crates/tendril/src/update.rs` (`updatable-cli`) |
 | Managed build / test surfaces | Ready | `.cacophony/project.yaml`, `caco build run`, `caco test run` |
 | Local lint / pre-merge gate | Ready | `scripts/pre-merge.sh` |
-| Changelog / semver | Ready | `CHANGELOG.md`, workspace version `0.0.5`; `tendril version` is read-only |
+| Changelog / semver | Ready | `CHANGELOG.md`, workspace version `0.0.6`; `tendril version` is read-only |
 | License declaration | Ready | `LICENSE`, workspace `license = "MIT"` |
 | Documentation publishing | Ready | `site/`, `scripts/site/build.py`, `scripts/check-site.py`, `scripts/build-docs.sh`, `.github/workflows/pages.yaml` |
 | Coverage enforcement | Follow-up | SPEC targets are documented, but no coverage gate is enforced in `flake.nix` or `scripts/pre-merge.sh` yet |
@@ -52,4 +52,4 @@ nix develop --command cargo clippy --workspace --all-targets --all-features -- -
 
 ## Operator-facing status
 
-The repository is ready for handoff for the implemented `v0.0.5` scope. Build, test, lint, config, docs publication, repository-root Cargo installation, shared `updatable-cli` updates, and portable self-hosted release assets are connected and documented. Remaining work is explicit and bounded: automated coverage enforcement.
+The repository is ready for handoff for the implemented `v0.0.6` scope. Build, test, lint, config, docs publication, repository-root Cargo installation, shared `updatable-cli` updates, and portable self-hosted release assets are connected and documented. Remaining work is explicit and bounded: automated coverage enforcement.
