@@ -100,6 +100,11 @@
 </tbody>
 </table></div>
 <p>Android adds its own verbs (<code class="nb">launch</code>, <code class="nb">tap_text</code>, <code class="nb">scroll_until</code>, <code class="nb">assert_visible</code>, <code class="nb">back</code>, <code class="nb">notifications</code> and more); see <a href="platforms.html#android">Platforms</a>.</p>
+<h3 id="changes">What changed</h3>
+<p><code class="nb">run</code> takes a picture, acts, waits until the screen stops changing and compares the two. Its first line says how many areas changed, which windows opened or closed, or that nothing changed. With <code class="nb">-o</code> it writes the new picture with a red box round each change:</p>
+<pre><code><span class="ln">tendril --window 0x600003 run -o after.png 'lclick(60,<wbr>231)'</span><span class="ln"><span class="o">3 areas changed.</span></span></code></pre>
+<figure class="fig"><img src="assets/shots/trail-changes.png" width="560" height="420" alt="A form titled Trail log. Red boxes mark three changes: the Notes field lost its focus ring, the Save button gained it, and a line below now reads Saved Ridge loop."><figcaption>The button was pressed, and the program answered 0.35 seconds later.</figcaption></figure>
+<p>It waits up to 2.5 seconds; <code class="nb">--settle-ms</code> changes that, and <code class="nb">--no-picture</code> acts without looking. A blinking text cursor does not count.</p>
 <h3 id="guards">Guards</h3>
 <p>Some inputs are refused because typing them would almost certainly be a mistake:</p>
 <ul>
