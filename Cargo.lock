@@ -2183,7 +2183,7 @@ dependencies = [
 
 [[package]]
 name = "tendril"
-version = "0.0.4"
+version = "0.0.5"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -2211,7 +2211,7 @@ dependencies = [
 
 [[package]]
 name = "tendril-win32"
-version = "0.0.4"
+version = "0.0.5"
 dependencies = [
  "image",
  "windows-sys 0.61.2",
