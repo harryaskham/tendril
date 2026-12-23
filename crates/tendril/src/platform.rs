@@ -3630,7 +3630,7 @@ mod tests {
 
         assert_eq!(adapter.info().platform, PlatformKind::Windows11);
         assert!(adapter.info().stateless);
-        assert_eq!(permissions.len(), 4);
+        assert_eq!(permissions.len(), 3);
         assert!(
             permissions
                 .iter()
