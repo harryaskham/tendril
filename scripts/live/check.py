@@ -204,11 +204,15 @@ def names(form: subprocess.Popen, window: Window) -> None:
 
     form.send_signal(signal.SIGUSR2)
     until("a second Save appears", lambda: sum(c["name"] == "Save" for c in window.controls()) == 2)
+    before = window.control("Trail", "text", "textfield")["value"]
     two = window.refused('fill("Trail", "Quarry"), click("Save")')
     expect("two of a name are refused, with both", two["code"] == "control_ambiguous" and len(two["details"]["found"]) == 2, two)
+    after = window.control("Trail", "text", "textfield")["value"]
+    did_nothing = before == after != "Quarry" and two["details"]["actions_done"] == 0
+    expect("and the refused run typed nothing first", did_nothing, [before, after, two])
     window.run('fill("Trail", "Quarry"), send("!")')
     window.run(f'click({two["details"]["found"][0]["id"]})')
-    expect("one of the two can then be pressed, and the refused run did nothing", window.says("Saved Quarry!"), window.controls())
+    expect("one of the two can then be pressed", window.says("Saved Quarry!"), window.controls())
     print(two["message"])
 
     form.send_signal(signal.SIGHUP)
