@@ -82,9 +82,12 @@
 
 <h2 id="elements">Semantic elements</h2>
 <p>Pixels are not the only way in. <code class="nb">list-elements</code> reads the platform's accessibility tree (AX on macOS, AT-SPI on Linux, native Win32 controls on Windows) and returns buttons, fields and text with ids and bounds:</p>
-<pre><code><span class="ln"><span class="p">tendril --window <var>ID</var> list-elements --json</span></span><span class="ln"><span class="p">tendril --window <var>ID</var> run 'click(<var>element-id</var>),<wbr>send("Ridge loop")'</span></span></code></pre>
-<p>Element ids belong to one snapshot. They are stable while the interface is, and <code>click(<var>id</var>)</code>, <code>press(<var>id</var>)</code> and <code>element(<var>id</var>)</code> list the elements again, find the match and act at the centre of its bounds. When there is no accessibility service, the result says so and falls back to the window tree:</p>
-<pre><code><span class="ln"><span class="p">tendril --window 0xe00003 list-elements</span></span><span class="ln"><span class="o">platform: Linux / X11</span></span><span class="ln"><span class="o">elements: 1</span></span><span class="ln"><span class="y">notes: X11 AT-SPI element listing failed: org.a11y.Bus.GetAddress failed: … falling back to the X11 window tree.</span></span><span class="ln"><span class="o">- 1: window&lt;Chromium-browser/Chromium-browser&gt; 797x587+125+94 actions=click</span></span></code></pre>
+<pre><code><span class="ln"><span class="p">tendril --window <var>ID</var> list-elements</span></span><span class="ln"><span class="o">- @mgmzqx: button "Save" 61x34+388+412</span></span><span class="ln"><span class="o">- @asfmbn: text "Trail" = "Ridge loop" 427x34+465+226</span></span><span class="ln"><span class="o">- @x3epdr: label "Trail" 61x34+388+226</span></span></code></pre>
+<p>A run can name them. It looks each one up on a fresh list just before the action, and clicks the middle of it:</p>
+<pre><code><span class="ln"><span class="p">tendril --window <var>ID</var> run 'fill("Trail",<wbr> "Lake path"),<wbr> click("Save")'</span></span></code></pre>
+<p>When two controls match, or none does, nothing is pressed and the error lists what is there:</p>
+<pre><code><span class="ln"><span class="o">2 controls are called "Save". Nothing was done. Found:</span></span><span class="ln"><span class="o">  button "Save" @9rxrp9 at 318,<wbr>293</span></span><span class="ln"><span class="o">  button "Save" @nw5x2p at 58,<wbr>231</span></span></code></pre>
+<p>An id such as <code class="nb">@nw5x2p</code> belongs to its control, wherever that is on the list. When the control goes or changes, <code class="nb">click(@nw5x2p)</code> is refused. When a program has no accessibility tree, the result says so and lists the bare window.</p>
 
 <h2 id="run">The run language</h2>
 <p><code class="nb">tendril run</code> takes one argument: plain text, a comma-separated sequence of actions, or an action list from MCP. All three become the same typed model.</p>
@@ -101,15 +104,16 @@
 <tr><td><code class="nb">move(x,y)</code></td><td>Move the pointer without clicking, for hovers and tooltips (alias <code class="nb">hover</code>)</td></tr>
 <tr><td><code class="nb">drag(x0,y0,x1,y1)</code></td><td>Press, move and release</td></tr>
 <tr><td><code class="nb">scroll(x,y,dy)</code></td><td>Wheel ticks under a point; positive scrolls down</td></tr>
-<tr><td><code class="nb">click(id)</code>, <code class="nb">press(id)</code></td><td>Act on a semantic element</td></tr>
+<tr><td><code class="nb">click("Save")</code>, <code class="nb">click("Save", button)</code></td><td>Press a control by name, or by id (alias <code class="nb">press</code>)</td></tr>
+<tr><td><code class="nb">fill("Title", "…")</code></td><td>Replace what is in a field</td></tr>
 </tbody>
 </table></div>
 <p>Android adds its own verbs (<code class="nb">launch</code>, <code class="nb">tap_text</code>, <code class="nb">scroll_until</code>, <code class="nb">assert_visible</code>, <code class="nb">back</code>, <code class="nb">notifications</code> and more); see <a href="platforms.html#android">Platforms</a>.</p>
 <h3 id="changes">What changed</h3>
 <p><code class="nb">run</code> takes a picture, acts, waits until the screen stops changing and compares the two. Its first line says how many areas changed, which windows opened or closed, or that nothing changed. With <code class="nb">-o</code> it writes the new picture with a red box round each change:</p>
-<pre><code><span class="ln">tendril --window 0x600003 run -o after.png 'lclick(60,<wbr>231)'</span><span class="ln"><span class="o">3 areas changed.</span></span></code></pre>
+<pre><code><span class="ln">tendril --window 0x600003 run -o after.png 'click("Save")'</span><span class="ln"><span class="o">3 areas changed.</span></span></code></pre>
 <figure class="fig"><img src="assets/shots/trail-changes.png" width="560" height="420" alt="A form titled Trail log. Red boxes mark three changes: the Notes field lost its focus ring, the Save button gained it, and a line below now reads Saved Ridge loop."><figcaption>The button was pressed, and the program answered 0.35 seconds later.</figcaption></figure>
-<p>It waits up to 2.5 seconds; <code class="nb">--settle-ms</code> changes that, and <code class="nb">--no-picture</code> acts without looking. A blinking text cursor does not count.</p>
+<p>It waits until nothing has changed for 0.6 seconds, 2.5 at most; <code class="nb">--settle-ms</code> changes that, and <code class="nb">--no-picture</code> acts without looking. A blinking text cursor does not count.</p>
 <h3 id="guards">Guards</h3>
 <p>Some inputs are refused because typing them would almost certainly be a mistake:</p>
 <ul>
