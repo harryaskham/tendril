@@ -14,6 +14,7 @@ Tendril follows [Semantic Versioning](https://semver.org/). Release notes are cu
 ### Added
 - `click("Save")` presses a control by its name and `fill("Title", "Ridge loop")` replaces what is in a field. `click("Save", button)` says which kind. Tendril looks the control up just before each action, waits up to two seconds for one an earlier action should bring, and when two match or none does it stops and lists what it found (bd-1b8b66).
 - `tendril run` waits for the screen to settle and says what it changed: each changed area in the coordinates `run` takes, and any window that opened or closed, or `Nothing changed.` `-o` writes the new picture with a red box round each change, `--settle-ms` sets the longest wait (2.5 seconds), and `--no-picture` acts without looking (bd-9512ed).
+- `move(x,y)` and `hover(x,y)` on macOS.
 - The MCP `list`, `list_elements`, `capture` and `run` tools take `remote`, `wsl_tunnel` and `android`, so one server reaches every machine the commands do.
 
 ### Changed
@@ -24,7 +25,9 @@ Tendril follows [Semantic Versioning](https://semver.org/). Release notes are cu
 
 ### Fixed
 - `list-elements` on Linux lists the controls. It asked the accessibility bus for a method that does not exist and always fell back to the bare window. Fields take the name of their label, and give what they hold.
-- On macOS a field is named by its label, not by the text in it.
+- `list-elements` on macOS lists the controls. It could not read where they were, and left every one out. A field is named by its label, not by the text in it.
+- On macOS a run uses the window it was given. It raised the first window of the program, whichever was asked for.
+- A window's list has only its own controls, not those of another window of the same program over it.
 - When a run stops half way on X11, no modifier key stays down and the focus goes back.
 - `output_to_source` is right on a scaled display. On a 2x Mac it gave pixels where `run` takes points, and a window's picture had its shadow round it, so clicks landed in the wrong place.
 - Release checksum staging no longer assumes `awk` is available in the minimal self-hosted runner PATH; shell-only digest extraction keeps tag repair dispatches portable across the release fleet (bd-598fb2).
