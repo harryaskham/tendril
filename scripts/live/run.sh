@@ -1,9 +1,19 @@
 #!/usr/bin/env bash
-# Run scripts/live/check.py on a private X display. Needs Xvfb, openbox, dbus and Python with GTK 3;
-# `nix build .#checks.x86_64-linux.live` brings its own.
+# Run scripts/live/check.py. On Linux it gets a private X display, and needs Xvfb, openbox, dbus and
+# Python with GTK 3; `nix build .#checks.x86_64-linux.live` brings its own. On a Mac it takes over the
+# screen for a minute, and needs swiftc, Screen Recording and Accessibility.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 out="${1:-tendril-artifacts/live}"
+
+if [[ "$(uname)" == Darwin ]]; then
+  build="$(mktemp -d)"
+  trap 'rm -rf "$build"' EXIT
+  swiftc -o "$build/form" "$here/form.swift"
+  "${TENDRIL:-tendril}" permissions
+  FORM="$build/form" python3 -u "$here/check.py" "$out"
+  exit
+fi
 
 if [[ -z "${TENDRIL_LIVE_BUS:-}" ]]; then
   export TENDRIL_LIVE_BUS=1

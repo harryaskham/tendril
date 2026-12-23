@@ -371,7 +371,12 @@ impl AndroidDevice {
                 thread::sleep(Duration::from_millis(*duration_ms));
                 Ok(())
             }
-            InputAction::ElementClick { id } => {
+            InputAction::Fill { .. } => Err(TendrilError::unsupported_capability(
+                "android_fill_unsupported",
+                "fill(...) works on desktops; on Android use tap_text(\"Title\"),send(\"text\")",
+                Some(serde_json::json!({ "action_index": action_index })),
+            )),
+            InputAction::ElementClick { id, .. } => {
                 self.execute_android_selector(id, action_index, cached_nodes)
             }
             InputAction::Hold { .. } | InputAction::Release { .. } => {

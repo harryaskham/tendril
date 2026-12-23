@@ -224,9 +224,8 @@ impl ElementListInput {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ElementDescriptor {
-    /// Stable within the current target snapshot. Pass this value to
-    /// `tendril run 'click(<id>)'` to activate the element without manually
-    /// choosing screenshot coordinates.
+    /// What `tendril run 'click(<id>)'` takes. It stays the same while the control
+    /// is there, wherever it moves, and stops matching when the control changes.
     pub id: String,
     pub role: String,
     pub name: String,
@@ -434,14 +433,22 @@ pub enum InputAction {
         y: i32,
         dy: i32,
     },
-    /// Activate an element returned by `tendril list-elements`.
+    /// Click the control with this name, or this id from `tendril list-elements`.
     ///
-    /// The DSL form is `click(<id>)`, `press(<id>)`, or `element(<id>)`.
-    /// Tendril resolves the element from platform metadata for the target and
-    /// dispatches an activation/click without the caller choosing pixels by
-    /// hand.
+    /// The DSL forms are `click("Save")`, `click("Save", button)` and
+    /// `click(@k7q2xd)`; `press` and `element` mean the same. Tendril looks the
+    /// control up just before it clicks.
     ElementClick {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+    },
+    /// Replace what is in the field with this name or id.
+    ///
+    /// The DSL form is `fill("Title", "Ridge loop")`.
+    Fill {
+        field: String,
+        text: String,
     },
 }
 
@@ -475,7 +482,12 @@ impl InputAction {
                 .with_code("invalid_run_input")
                 .with_field("actions"),
             ),
-            Self::ElementClick { id } if id.trim().is_empty() => Err(TendrilError::validation(
+            Self::Fill { field, .. } if field.trim().is_empty() => {
+                Err(TendrilError::validation("fill requires a non-empty field name")
+                    .with_code("invalid_run_input")
+                    .with_field("actions"))
+            }
+            Self::ElementClick { id, .. } if id.trim().is_empty() => Err(TendrilError::validation(
                 "element click action requires a non-empty element id",
             )
             .with_code("invalid_run_input")
@@ -1086,7 +1098,10 @@ mod tests {
                 y: 0,
                 dy: i32::try_from(MAX_SCROLL_TICKS).expect("tick cap fits i32") + 1,
             },
-            InputAction::ElementClick { id: " ".into() },
+            InputAction::ElementClick {
+                id: " ".into(),
+                kind: None,
+            },
         ];
         for action in cases {
             let error = action

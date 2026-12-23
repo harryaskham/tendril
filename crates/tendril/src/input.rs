@@ -2,11 +2,11 @@ use std::time::Duration;
 
 use serde_json::json;
 
+use crate::controls::Controls;
 use crate::error::TendrilError;
 use crate::model::{
-    Bounds, CoordinateTransform, ElementDescriptor, ElementListInput, InputAction,
-    MAX_SCROLL_TICKS, ModifierKey, MouseButton, RunInput, RunInputPayload, RunOutput,
-    TargetSelector,
+    Bounds, CoordinateTransform, InputAction, MAX_SCROLL_TICKS, ModifierKey, MouseButton, RunInput,
+    RunInputPayload, RunOutput, TargetSelector,
 };
 use crate::platform::{
     AdapterInfo, CaptureTargetKind, DesktopSession, InputRequest as PlatformInputRequest,
@@ -100,11 +100,12 @@ pub(crate) fn execute_run(
 
     let adapter_info = adapter.info();
     let (text, actions) = normalize_payload(&input.payload);
-    let actions = resolve_element_actions(adapter, &input.target, &target, actions)?;
     validate_actions_for_target(&target, &actions)?;
     reject_unsafe_browser_navigation_chord(&adapter_info, &target, &actions)?;
 
-    let outcome = adapter.execute_input(&PlatformInputRequest {
+    let controls = Controls::check(adapter, &input.target, &target, &actions)?;
+
+    let request = PlatformInputRequest {
         target_id: target.id.clone(),
         target: target.kind,
         target_name: target.name.clone(),
@@ -113,8 +114,9 @@ pub(crate) fn execute_run(
         process_id: target.process_id,
         restore_focus: input.restore_focus,
         text,
-        actions: actions.clone(),
-    })?;
+        actions,
+    };
+    let outcome = adapter.execute_input(&request, &controls)?;
 
     Ok(RunOutput {
         adapter: adapter_info,
@@ -311,6 +313,7 @@ fn vulnerable_ctrl_l_navigation(actions: &[InputAction]) -> Option<(usize, &str)
             match action {
                 InputAction::Click { .. }
                 | InputAction::ElementClick { .. }
+                | InputAction::Fill { .. }
                 | InputAction::DoubleClick { .. }
                 | InputAction::Drag { .. }
                 | InputAction::Scroll { .. } => break,
@@ -409,77 +412,6 @@ fn summarize_navigation_text(text: &str) -> String {
     preview
 }
 
-fn resolve_element_actions(
-    adapter: &dyn PlatformAdapter,
-    selector: &TargetSelector,
-    target: &PlatformTargetDescriptor,
-    actions: Vec<InputAction>,
-) -> Result<Vec<InputAction>, TendrilError> {
-    if !actions
-        .iter()
-        .any(|action| matches!(action, InputAction::ElementClick { .. }))
-    {
-        return Ok(actions);
-    }
-
-    let output = adapter.list_elements(&ElementListInput {
-        target: Some(selector.clone()),
-        include_offscreen: false,
-    })?;
-
-    actions
-        .into_iter()
-        .map(|action| match action {
-            InputAction::ElementClick { id } => {
-                element_click_to_pointer_action(&id, target, &output.elements)
-            }
-            other => Ok(other),
-        })
-        .collect()
-}
-
-fn element_click_to_pointer_action(
-    id: &str,
-    target: &PlatformTargetDescriptor,
-    elements: &[ElementDescriptor],
-) -> Result<InputAction, TendrilError> {
-    let element = elements
-        .iter()
-        .find(|element| element.id == id)
-        .ok_or_else(|| {
-            TendrilError::target_not_found("element", id).with_detail_entry(
-                "remediation",
-                json!("Run `tendril --window <id> list-elements --json` again and use one of the returned snapshot-local element ids."),
-            )
-        })?;
-    let bounds = element.bounds.as_ref().ok_or_else(|| {
-        TendrilError::unsupported_capability(
-            "element_bounds_unavailable",
-            format!(
-                "element `{id}` ({}) did not expose bounds usable for click dispatch",
-                element.name
-            ),
-            Some(json!({
-                "element_id": id,
-                "element_name": element.name,
-                "element_role": element.role,
-            })),
-        )
-    })?;
-
-    let center_x = bounds
-        .x
-        .saturating_add(i32::try_from(bounds.width / 2).unwrap_or(i32::MAX));
-    let center_y = bounds
-        .y
-        .saturating_add(i32::try_from(bounds.height / 2).unwrap_or(i32::MAX));
-    Ok(InputAction::Click {
-        button: MouseButton::Left,
-        x: center_x.saturating_sub(target.bounds.x),
-        y: center_y.saturating_sub(target.bounds.y),
-    })
-}
-
 fn ensure_input_supported(target: &PlatformTargetDescriptor) -> Result<(), TendrilError> {
     if target.input_supported {
         Ok(())
@@ -514,6 +446,7 @@ fn validate_actions_for_target(
             | InputAction::Release { .. }
             | InputAction::Send { .. }
             | InputAction::Wait { .. }
+            | InputAction::Fill { .. }
             | InputAction::ElementClick { .. } => {}
             InputAction::Click { x, y, .. } => {
                 validate_relative_point(*x, *y, &target.bounds, action_index, "click")?;
@@ -956,15 +889,49 @@ fn parse_action_segment(segment: &str, action_index: usize) -> Result<InputActio
             })
         }
         "click" | "press" | "element" => {
-            let argument = expect_single_argument(inner, action_index, segment)?;
-            let id = parse_element_id(argument, action_index, segment)?;
-            Ok(InputAction::ElementClick { id })
+            let arguments = split_arguments(inner, action_index, segment)?;
+            let (control, kind) = match arguments.as_slice() {
+                [control] => (control, None),
+                [control, kind] => (control, Some(kind)),
+                _ => {
+                    return Err(dsl_error(
+                        format!(
+                            "`{name}` expects a control, and perhaps its kind: {name}(\"Save\", button)"
+                        ),
+                        Some(action_index),
+                        Some(segment),
+                        Some("parse"),
+                    ));
+                }
+            };
+            Ok(InputAction::ElementClick {
+                id: parse_element_id(control, action_index, segment)?,
+                kind: kind
+                    .map(|kind| parse_element_id(kind, action_index, segment))
+                    .transpose()?,
+            })
+        }
+        "fill" => {
+            let arguments = split_arguments(inner, action_index, segment)?;
+            let [field, text] = arguments.as_slice() else {
+                return Err(dsl_error(
+                    "`fill` expects a field and its new text: fill(\"Title\", \"Ridge loop\")",
+                    Some(action_index),
+                    Some(segment),
+                    Some("parse"),
+                ));
+            };
+            Ok(InputAction::Fill {
+                field: parse_element_id(field, action_index, segment)?,
+                text: parse_quoted_string(text, action_index, segment)?,
+            })
         }
         "launch" | "open" | "switch" => {
             let argument = expect_single_argument(inner, action_index, segment)?;
             let package = parse_element_id(argument, action_index, segment)?;
             Ok(InputAction::ElementClick {
                 id: format!("{name}:{package}"),
+                kind: None,
             })
         }
         "tap_text" | "taptext" => {
@@ -972,6 +939,7 @@ fn parse_action_segment(segment: &str, action_index: usize) -> Result<InputActio
             let text = parse_element_id(argument, action_index, segment)?;
             Ok(InputAction::ElementClick {
                 id: format!("text={text}"),
+                kind: None,
             })
         }
         "tap_desc" | "tap_description" | "tap_content_desc" => {
@@ -979,6 +947,7 @@ fn parse_action_segment(segment: &str, action_index: usize) -> Result<InputActio
             let text = parse_element_id(argument, action_index, segment)?;
             Ok(InputAction::ElementClick {
                 id: format!("desc={text}"),
+                kind: None,
             })
         }
         "tap_resource" | "tap_resource_id" | "tap_id" => {
@@ -986,6 +955,7 @@ fn parse_action_segment(segment: &str, action_index: usize) -> Result<InputActio
             let text = parse_element_id(argument, action_index, segment)?;
             Ok(InputAction::ElementClick {
                 id: format!("resource={text}"),
+                kind: None,
             })
         }
         "scroll_until" | "scrolluntil" => {
@@ -993,6 +963,7 @@ fn parse_action_segment(segment: &str, action_index: usize) -> Result<InputActio
             let selector = parse_element_id(argument, action_index, segment)?;
             Ok(InputAction::ElementClick {
                 id: format!("scroll-until:{selector}"),
+                kind: None,
             })
         }
         "assert_visible" | "assertvisible" => {
@@ -1000,6 +971,7 @@ fn parse_action_segment(segment: &str, action_index: usize) -> Result<InputActio
             let selector = parse_element_id(argument, action_index, segment)?;
             Ok(InputAction::ElementClick {
                 id: format!("assert-visible:{selector}"),
+                kind: None,
             })
         }
         "assert_absent" | "assertabsent" => {
@@ -1007,6 +979,7 @@ fn parse_action_segment(segment: &str, action_index: usize) -> Result<InputActio
             let selector = parse_element_id(argument, action_index, segment)?;
             Ok(InputAction::ElementClick {
                 id: format!("assert-absent:{selector}"),
+                kind: None,
             })
         }
         "back" | "home" | "recents" | "assistant" | "notifications" | "quicksettings"
@@ -1021,6 +994,7 @@ fn parse_action_segment(segment: &str, action_index: usize) -> Result<InputActio
             }
             Ok(InputAction::ElementClick {
                 id: format!("android:{name}"),
+                kind: None,
             })
         }
         "lclick" | "rclick" | "mclick" => {
@@ -1257,7 +1231,7 @@ fn parse_quoted_string(
     let trimmed = input.trim();
     if !(trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2) {
         return Err(dsl_error(
-            "send(...) expects a double-quoted string literal",
+            "text must be a double-quoted string",
             Some(action_index),
             Some(segment),
             Some("parse"),
@@ -1466,18 +1440,18 @@ fn scaled_coordinate(value: i32, numerator: u32, denominator: u32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        bare_key_token_hint, contains_top_level_comma, element_click_to_pointer_action,
-        ensure_input_supported, is_absolute_unix_path, is_absolute_windows_drive_path,
-        is_absolute_windows_unc_path, is_known_bare_key_token, looks_like_bare_key_sequence,
-        looks_like_navigation_text, matches_target_kind, parse_dsl_sequence, parse_duration_ms,
-        parse_element_id, parse_i32, parse_input_definition, parse_key_token, parse_modifier,
-        parse_quoted_string, parse_scroll_delta, reject_unsafe_browser_navigation_chord,
-        relative_point_to_absolute, remap_output_point_to_source, scaled_coordinate,
-        summarize_navigation_text, top_level_semicolon_offset, validate_relative_point,
+        bare_key_token_hint, contains_top_level_comma, ensure_input_supported,
+        is_absolute_unix_path, is_absolute_windows_drive_path, is_absolute_windows_unc_path,
+        is_known_bare_key_token, looks_like_bare_key_sequence, looks_like_navigation_text,
+        matches_target_kind, parse_dsl_sequence, parse_duration_ms, parse_element_id, parse_i32,
+        parse_input_definition, parse_key_token, parse_modifier, parse_quoted_string,
+        parse_scroll_delta, reject_unsafe_browser_navigation_chord, relative_point_to_absolute,
+        remap_output_point_to_source, scaled_coordinate, summarize_navigation_text,
+        top_level_semicolon_offset, validate_relative_point,
     };
     use crate::model::{
-        Bounds, CoordinateTransform, ElementDescriptor, InputAction, ModifierKey, MouseButton,
-        RunInputPayload, ScaleFactor, TargetSelector,
+        Bounds, CoordinateTransform, InputAction, ModifierKey, MouseButton, RunInputPayload,
+        ScaleFactor, TargetSelector,
     };
     use crate::platform::{
         AdapterInfo, CaptureTargetKind, DesktopSession, PlatformKind, TargetDescriptor,
@@ -1736,7 +1710,7 @@ mod tests {
         let ids = actions
             .into_iter()
             .map(|action| match action {
-                InputAction::ElementClick { id } => id,
+                InputAction::ElementClick { id, .. } => id,
                 other => panic!("unexpected action {other:?}"),
             })
             .collect::<Vec<_>>();
@@ -1760,12 +1734,15 @@ mod tests {
             vec![
                 InputAction::ElementClick {
                     id: "33".to_owned(),
+                    kind: None,
                 },
                 InputAction::ElementClick {
                     id: "sidebar-new-note".to_owned(),
+                    kind: None,
                 },
                 InputAction::ElementClick {
                     id: "foo/bar".to_owned(),
+                    kind: None,
                 },
             ]
         );
@@ -2007,77 +1984,34 @@ mod tests {
     }
 
     #[test]
-    fn element_click_to_pointer_action_maps_center_into_target_relative_space() {
-        fn target_descriptor(x: i32, y: i32) -> TargetDescriptor {
-            TargetDescriptor {
-                id: "window-1".to_owned(),
-                title: Some("App".to_owned()),
-                kind: CaptureTargetKind::Window,
-                name: "App".to_owned(),
-                bounds: Bounds {
-                    x,
-                    y,
-                    width: 1000,
-                    height: 800,
-                },
-                scale_factor: ScaleFactor::identity(),
-                capture_supported: true,
-                input_supported: true,
-                app_name: None,
-                process_id: None,
-                diagnostics: Vec::new(),
-            }
-        }
-        fn element(id: &str, bounds: Option<Bounds>) -> ElementDescriptor {
-            ElementDescriptor {
-                id: id.to_owned(),
-                role: "button".to_owned(),
-                name: "OK".to_owned(),
-                description: None,
-                value: None,
-                bounds,
-                target: None,
-                path: Vec::new(),
-                actions: Vec::new(),
-                app_name: None,
-                process_id: None,
-            }
-        }
-
-        let target = target_descriptor(50, 80);
-        let elements = vec![element(
-            "42",
-            Some(Bounds {
-                x: 100,
-                y: 200,
-                width: 40,
-                height: 20,
-            }),
-        )];
-
-        // Success: element center (120, 210) minus target origin (50, 80) -> (70, 130).
-        let action = element_click_to_pointer_action("42", &target, &elements)
-            .expect("a resolvable element click maps to a pointer action");
+    fn controls_are_named_with_or_without_a_kind_and_filled_with_text() {
         assert_eq!(
-            action,
-            InputAction::Click {
-                button: MouseButton::Left,
-                x: 70,
-                y: 130,
-            }
+            parse_dsl_sequence(
+                r#"click("Save, and close (now)", button),click(@k7q2xd),fill("Title", "a, b"),fill(Notes, "")"#
+            )
+            .expect("dsl parses"),
+            vec![
+                InputAction::ElementClick {
+                    id: "Save, and close (now)".to_owned(),
+                    kind: Some("button".to_owned()),
+                },
+                InputAction::ElementClick {
+                    id: "@k7q2xd".to_owned(),
+                    kind: None,
+                },
+                InputAction::Fill {
+                    field: "Title".to_owned(),
+                    text: "a, b".to_owned(),
+                },
+                InputAction::Fill {
+                    field: "Notes".to_owned(),
+                    text: String::new(),
+                },
+            ]
         );
-
-        // Not found: an unknown id yields a target-not-found error with remediation.
-        let missing = element_click_to_pointer_action("does-not-exist", &target, &elements)
-            .expect_err("an unknown element id is rejected");
-        assert_eq!(missing.code(), "target_not_found");
-        assert!(missing.details().expect("details")["remediation"].is_string());
-
-        // No bounds: an element without bounds cannot be clicked.
-        let bounded_less = vec![element("42", None)];
-        let no_bounds = element_click_to_pointer_action("42", &target, &bounded_less)
-            .expect_err("an element without bounds is rejected");
-        assert_eq!(no_bounds.code(), "element_bounds_unavailable");
+        assert!(parse_dsl_sequence(r#"fill("Title")"#).is_err());
+        assert!(parse_dsl_sequence(r#"fill("Title", text)"#).is_err());
+        assert!(parse_dsl_sequence(r#"click("Save", button, 3)"#).is_err());
     }
 
     #[test]

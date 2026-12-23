@@ -12,14 +12,23 @@ Tendril follows [Semantic Versioning](https://semver.org/). Release notes are cu
 - Captures and logs of past test runs under `summaries/`, about 79 MB. `scripts/tendril-headless.sh` now writes to `./tendril-artifacts`, which Git ignores, and no longer runs `git add`. `--no-git-add-artifacts` is gone with it.
 
 ### Added
+- `click("Save")` presses a control by its name and `fill("Title", "Ridge loop")` replaces what is in a field. `click("Save", button)` says which kind. Tendril looks the control up just before each action, waits up to two seconds for one an earlier action should bring, and when two match or none does it stops and lists what it found (bd-1b8b66).
 - `tendril run` waits for the screen to settle and says what it changed: each changed area in the coordinates `run` takes, and any window that opened or closed, or `Nothing changed.` `-o` writes the new picture with a red box round each change, `--settle-ms` sets the longest wait (2.5 seconds), and `--no-picture` acts without looking (bd-9512ed).
+- `move(x,y)` and `hover(x,y)` on macOS.
 - The MCP `list`, `list_elements`, `capture` and `run` tools take `remote`, `wsl_tunnel` and `android`, so one server reaches every machine the commands do.
 
 ### Changed
 - The MCP `capture` and `run` tools send pictures as images, not as base64 text inside the result. `run` sends one only when something changed. They fit 1024 × 1024 unless the call or the configuration says otherwise. The commands' own `--json` is unchanged.
+- The ids `list-elements` gives are like `@k7q2xd`, not `3`. An id belongs to its control, wherever that is on the list. When the control goes or changes, its id is refused, so a click cannot land on whatever took its place. Windows and Android keep the ids they had.
+- `list-elements` prints role, name, value and place on each line.
 - The README is one page. Building, testing and releasing are in `docs/src/development.md`.
 
 ### Fixed
+- `list-elements` on Linux lists the controls. It asked the accessibility bus for a method that does not exist and always fell back to the bare window. Fields take the name of their label, and give what they hold.
+- `list-elements` on macOS lists the controls. It could not read where they were, and left every one out. A field is named by its label, not by the text in it.
+- On macOS a run uses the window it was given. It raised the first window of the program, whichever was asked for.
+- A window's list has only its own controls, not those of another window of the same program over it.
+- When a run stops half way on X11, no modifier key stays down and the focus goes back.
 - `output_to_source` is right on a scaled display. On a 2x Mac it gave pixels where `run` takes points, and a window's picture had its shadow round it, so clicks landed in the wrong place.
 - Release checksum staging no longer assumes `awk` is available in the minimal self-hosted runner PATH; shell-only digest extraction keeps tag repair dispatches portable across the release fleet (bd-598fb2).
 - Release binaries for Linux are static and run on any distribution, on x86-64 and ARM. Each target builds on a GitHub runner of its own kind, and the release appears only when every archive is there. 0.0.3 shipped its Linux archive as a Nix wrapper script (bd-11731d).

@@ -21,7 +21,7 @@ use crate::input::reliability_delay;
 use crate::model::{Bounds, FocusSnapshot, InputAction, ModifierKey, MouseButton, ScaleFactor};
 use crate::platform::{
     AdapterContext, AdapterOperation, Capability, CapabilityErrorReason, CaptureTargetKind,
-    InputOutcome, InputRequest, PlatformAdapterError, PlatformKind, TargetDescriptor,
+    InputOutcome, InputRequest, PlatformAdapterError, PlatformKind, Steps, TargetDescriptor,
     TargetInventory,
 };
 
@@ -98,6 +98,7 @@ pub(crate) fn execute_input(
     platform: PlatformKind,
     x11_display: Option<&str>,
     request: &InputRequest,
+    steps: &dyn Steps,
 ) -> Result<InputOutcome, TendrilError> {
     let context = AdapterContext::linux(crate::platform::DesktopSession::X11)
         .with_x11_display(x11_display.map(str::to_owned));
@@ -132,10 +133,24 @@ pub(crate) fn execute_input(
         return Ok(run_state.finish(&connection, request, 1));
     }
 
-    let dispatch_notes =
-        dispatch_x11_actions(&connection, &keyboard_map, request, &mut held_modifiers)?;
-    run_state.notes.extend(dispatch_notes);
-    Ok(run_state.finish(&connection, request, request.actions.len()))
+    match dispatch_x11_actions(
+        &connection,
+        &keyboard_map,
+        request,
+        steps,
+        &mut held_modifiers,
+    ) {
+        Ok(notes) => {
+            run_state.notes.extend(notes);
+            Ok(run_state.finish(&connection, request, request.actions.len()))
+        }
+        Err(error) => {
+            // Leave no key down and the focus where it was.
+            release_modifiers(&connection, &keyboard_map, &held_modifiers);
+            run_state.finish(&connection, request, 0);
+            Err(error)
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -330,28 +345,44 @@ fn prepare_window_focus(
     Ok(true)
 }
 
+fn release_modifiers(
+    connection: &X11Connection,
+    keyboard_map: &KeyboardMap,
+    held: &HashSet<ModifierKey>,
+) {
+    for modifier in held {
+        if let Some(stroke) = keyboard_map.modifier_stroke(*modifier) {
+            let _ = fake_key_event(connection, KEY_RELEASE_EVENT, stroke.keycode, None, None);
+        }
+    }
+    let _ = connection.conn.flush();
+}
+
 fn dispatch_x11_actions(
     connection: &X11Connection,
     keyboard_map: &KeyboardMap,
     request: &InputRequest,
+    steps: &dyn Steps,
     held_modifiers: &mut HashSet<ModifierKey>,
 ) -> Result<Vec<String>, TendrilError> {
     let mut notes = Vec::new();
     for (action_index, action) in request.actions.iter().enumerate() {
-        let label = action_label(action);
-        dispatch_action(
-            connection,
-            keyboard_map,
-            request,
-            action,
-            action_index,
-            &label,
-            held_modifiers,
-            &mut notes,
-        )?;
-        if !matches!(action, InputAction::Wait { .. }) {
-            flush_x11_input(connection, Some(action_index), Some(&label), "input events")?;
-            std::thread::sleep(reliability_delay());
+        for action in &steps.ready(action_index, action)? {
+            let label = action_label(action);
+            dispatch_action(
+                connection,
+                keyboard_map,
+                request,
+                action,
+                action_index,
+                &label,
+                held_modifiers,
+                &mut notes,
+            )?;
+            if !matches!(action, InputAction::Wait { .. }) {
+                flush_x11_input(connection, Some(action_index), Some(&label), "input events")?;
+                std::thread::sleep(reliability_delay());
+            }
         }
     }
     Ok(notes)
@@ -1234,9 +1265,10 @@ fn dispatch_action(
             Some(action_index),
             Some(label),
         ),
-        InputAction::ElementClick { .. } => Err(input_execution_error(
-            "unresolved_element_click_action",
-            "click(<element-id>) should be resolved to target coordinates before reaching the X11 input adapter".to_owned(),
+        InputAction::ElementClick { .. } | InputAction::Fill { .. } => Err(input_execution_error(
+            "unresolved_control_action",
+            "a named control should have been found before reaching the X11 input adapter"
+                .to_owned(),
             Some(action_index),
             Some(label),
         )),
@@ -2372,7 +2404,8 @@ fn action_label(action: &InputAction) -> String {
         InputAction::DoubleClick { x, y } => format!("dblclick({x},{y})"),
         InputAction::Drag { x0, y0, x1, y1 } => format!("drag({x0},{y0},{x1},{y1})"),
         InputAction::Scroll { x, y, dy } => format!("scroll({x},{y},{dy})"),
-        InputAction::ElementClick { id } => format!("click({id})"),
+        InputAction::ElementClick { id, .. } => format!("click({id:?})"),
+        InputAction::Fill { field, text } => format!("fill({field:?}, {text:?})"),
     }
 }
 
@@ -2383,6 +2416,7 @@ fn action_is_keyboard(action: &InputAction) -> bool {
             | InputAction::Hold { .. }
             | InputAction::Release { .. }
             | InputAction::Send { .. }
+            | InputAction::Fill { .. }
     )
 }
 

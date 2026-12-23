@@ -1333,7 +1333,7 @@ fn build_help_output() -> HelpOutput {
             },
             HelpExample {
                 description: "Click a discovered element".to_owned(),
-                command: "tendril --window <id> run 'click(33)'".to_owned(),
+                command: "tendril --window <id> run 'click(\"Save\")'".to_owned(),
             },
             HelpExample {
                 description: "Capture a chosen target".to_owned(),
@@ -1365,7 +1365,7 @@ fn build_help_output() -> HelpOutput {
             "Use --remote user@host to proxy the invocation over SSH; Linux remotes bootstrap DISPLAY/WAYLAND_DISPLAY/XDG_RUNTIME_DIR when an SSH login did not inherit the graphical session.".to_owned(),
             "Use -o/--output on capture to save the decoded image directly to a file; combine with --json to also get the JSON envelope.".to_owned(),
             "Alias helpers are plain shell wrappers around explicit tendril arguments; Tendril does not store session state.".to_owned(),
-            "Element ids are snapshot-local and should be refreshed with list-elements when the UI changes.".to_owned(),
+            "An element id from list-elements works until its control goes or changes. click(\"Save\") needs no id.".to_owned(),
             "On Linux/X11, clipboard selections are owned by a live process; `clipboard set` intentionally stays alive for --serve-ms so browser/terminal paste requests can complete deterministically.".to_owned(),
         ],
     }
@@ -1382,32 +1382,20 @@ fn render_list_elements_human(output: &ElementListOutput) -> String {
         let _ = writeln!(rendered, "notes: {}", output.notes.join(" "));
     }
     for element in &output.elements {
-        let bounds = element.bounds.as_ref().map_or_else(
-            || "bounds=<none>".to_owned(),
-            |bounds| {
-                format!(
-                    "{}x{}+{}+{}",
-                    bounds.width, bounds.height, bounds.x, bounds.y
-                )
-            },
-        );
-        let path = if element.path.is_empty() {
-            element.name.clone()
-        } else {
-            element.path.join("/")
-        };
+        let place = element.bounds.as_ref().map_or_else(String::new, |bounds| {
+            format!(
+                " {}x{}+{}+{}",
+                bounds.width, bounds.height, bounds.x, bounds.y
+            )
+        });
+        let value = element
+            .value
+            .as_ref()
+            .map_or_else(String::new, |value| format!(" = {value:?}"));
         let _ = writeln!(
             rendered,
-            "- {}: {}<{}> {} actions={}",
-            element.id,
-            element.role,
-            path,
-            bounds,
-            if element.actions.is_empty() {
-                "none".to_owned()
-            } else {
-                element.actions.join(",")
-            }
+            "- {}: {} {:?}{value}{place}",
+            element.id, element.role, element.name
         );
     }
     rendered
@@ -2165,6 +2153,7 @@ mod tests {
         fn execute_input(
             &self,
             request: &crate::platform::InputRequest,
+            _steps: &dyn crate::platform::Steps,
         ) -> Result<InputOutcome, crate::error::TendrilError> {
             Ok(InputOutcome {
                 action_count: request.actions.len() + usize::from(request.text.is_some()),
@@ -2754,9 +2743,10 @@ mod tests {
 
         assert_eq!(response["result"]["isError"], false);
         assert_eq!(mcp_structured_content(&response), cli_json);
-        assert_eq!(
-            response["result"]["structuredContent"]["data"]["elements"][0]["id"],
-            "1"
+        assert!(
+            response["result"]["structuredContent"]["data"]["elements"][0]["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with('@'))
         );
     }
 
@@ -3095,6 +3085,7 @@ mod tests {
             fn execute_input(
                 &self,
                 _request: &crate::platform::InputRequest,
+                _steps: &dyn crate::platform::Steps,
             ) -> Result<InputOutcome, crate::error::TendrilError> {
                 unreachable!(
                     "execute_input should never be reached when the adapter has no Wayland input backend"

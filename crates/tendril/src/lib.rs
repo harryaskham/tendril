@@ -5,6 +5,7 @@ pub mod cli;
 pub mod clipboard;
 pub mod commands;
 pub mod config;
+mod controls;
 pub mod discovery;
 pub mod elements;
 pub mod error;

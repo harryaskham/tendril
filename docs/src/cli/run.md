@@ -33,7 +33,29 @@ tendril --window <id> run --no-picture 'send("hello")'    # act without looking
 
 With `--json`, `data.screen` has the same line as `summary`, `changed`, `settled`, the `changes` as boxes in the coordinates `run` takes, and the windows that `opened` or `closed`. Over MCP the picture comes back as an image when something changed.
 
-Two pictures in a row that look the same mean the screen has settled. If nothing has changed yet, `run` gives the program 0.6 seconds to react before it says so. A blinking text cursor does not count as a change. The execution lock is held until the last picture is taken. If the screen cannot be read, the run still succeeds and the line says why there is no picture.
+The screen has settled when it has not changed for 0.6 seconds. A blinking text cursor does not count as a change. The execution lock is held until the last picture is taken. If the screen cannot be read, the run still succeeds and the line says why there is no picture.
+
+## Controls by name
+
+```bash
+tendril --window <id> run 'fill("Title", "Ridge loop"), click("Save")'
+tendril --window <id> run 'click("Save", button)'   # the button, not a link or a menu item
+tendril --window <id> run 'click(@k7q2xd)'          # the id from list-elements
+```
+
+`click` (or `press`, or `element`) clicks the middle of the control. `fill` clicks a field, selects what is in it and types over it; an empty text clears it. Capitals and a closing colon or ellipsis in a name make no difference. A button is preferred to a label with the same name.
+
+Each name is looked up on a fresh list just before its action. A control that is not there yet gets up to two seconds to appear, if an earlier action in the run may bring it. When two controls match, or none does, the run stops:
+
+```text
+2 controls are called "Save". Nothing was done. Found:
+  button "Save" @9rxrp9 at 318,293
+  button "Save" @nw5x2p at 58,231
+```
+
+The codes are `control_ambiguous`, `control_not_found`, and `control_changed` for an id whose control has gone or is no longer what it was. `details.found` has the same list and `details.actions_done` how many actions ran before it. See the [accessibility contract](../reference/accessibility.md).
+
+`fill` and ids like these work on macOS and Linux. Windows has names and its own ids. Android has its own verbs, such as `tap_text("Save")`.
 
 ## Input forms
 
@@ -107,7 +129,7 @@ The current model covers:
 - drag gestures, and
 - wheel scrolls with `scroll(x,y,dy)`.
 
-`move(x,y)` and the alias `hover(x,y)` move the pointer to source-space coordinates `x,y` without pressing a mouse button. Use this for menu hover states, tooltips, map/canvas overlays, autohide UI, and other capture-act-verify workflows where a click would mutate state. Malformed pointer-move actions (wrong argument count or non-numeric coordinates) fail with structured `invalid_run_input` diagnostics naming the parse stage, action index, and offending action. The shared typed action-list model represents the same gesture as `{ "type": "pointer_move", "x": <number>, "y": <number> }`. Linux/X11 delivery uses XTEST motion events and preserves the normal focus transfer, focus restoration, pointer restoration, and execution-lock behavior used by other `run` actions; pass `--no-restore-focus` when a workflow intentionally needs the pointer to remain hovering for a later manual step or capture.
+`move(x,y)` and the alias `hover(x,y)` move the pointer to source-space coordinates `x,y` without pressing a mouse button. Use this for menu hover states, tooltips, map/canvas overlays, autohide UI, and other capture-act-verify workflows where a click would mutate state. Malformed pointer-move actions (wrong argument count or non-numeric coordinates) fail with structured `invalid_run_input` diagnostics naming the parse stage, action index, and offending action. The shared typed action-list model represents the same gesture as `{ "type": "pointer_move", "x": <number>, "y": <number> }`. It works on Linux/X11 and macOS. Linux/X11 delivery uses XTEST motion events and preserves the normal focus transfer, focus restoration, pointer restoration, and execution-lock behavior used by other `run` actions; pass `--no-restore-focus` when a workflow intentionally needs the pointer to remain hovering for a later manual step or capture.
 
 `dblclick(x,y)` and the alias `doubleclick(x,y)` move the pointer to source-space coordinates `x,y` and dispatch a calibrated primary-button double-click. Malformed double-click actions (wrong argument count or non-numeric coordinates) fail with structured `invalid_run_input` diagnostics naming the parse stage, action index, and offending action. The shared typed action-list model represents the same gesture as `{ "type": "double_click", "x": <number>, "y": <number> }`. Linux/X11 delivery uses XTEST and preserves the normal focus transfer, focus restoration, pointer restoration, and execution-lock behavior used by other `run` actions. macOS delivery posts two CoreGraphics mouse down/up pairs at the target point with the `kCGMouseEventClickState` field set to `1` then `2`, so the application registers a single double-click rather than two independent clicks.
 

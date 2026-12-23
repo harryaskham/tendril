@@ -18,11 +18,11 @@ use crate::platform::{CaptureRequest, CaptureTargetKind, PlatformAdapter, Target
 /// The longest a run waits for the screen to settle, unless it says otherwise.
 pub(crate) const DEFAULT_SETTLE_MS: u64 = 2_500;
 
-/// Two pictures this far apart that look the same mean the screen has settled.
 const LOOK_EVERY: Duration = Duration::from_millis(150);
 
-/// Before saying that nothing changed, give a slow program this long to react.
-const NO_CHANGE_AFTER: Duration = Duration::from_millis(600);
+/// The screen has settled when it has not changed for this long. A pressed button changes at once,
+/// and what it brings comes later.
+const QUIET: Duration = Duration::from_millis(600);
 
 /// A colour channel has to move by more than this to count.
 const TOLERANCE: u8 = 8;
@@ -157,7 +157,7 @@ fn look_again(
     limits: &PictureLimits,
 ) -> ScreenReport {
     let started = Instant::now();
-    let watched = watch(eyes, before, started, settle);
+    let watched = watch(eyes, started, settle);
     let waited_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let desktop_after = eyes.desktop();
     let (opened, closed) = match (desktop_before, &desktop_after) {
@@ -216,14 +216,14 @@ fn look_again(
     }
 }
 
-/// Look until two pictures in a row are the same, or until time is up.
+/// Look until the screen has been still for a while, or until time is up.
 fn watch(
     eyes: &dyn Eyes,
-    before: &RgbaImage,
     started: Instant,
     settle: Duration,
 ) -> Result<(RgbaImage, bool), TendrilError> {
     let mut last = eyes.look()?;
+    let mut still_since = started;
     loop {
         let left = settle.saturating_sub(started.elapsed());
         if left.is_zero() {
@@ -231,9 +231,11 @@ fn watch(
         }
         std::thread::sleep(LOOK_EVERY.min(left));
         let next = eyes.look()?;
-        let still = same(&last, &next);
+        if !same(&last, &next) {
+            still_since = Instant::now();
+        }
         last = next;
-        if still && (!same(before, &last) || started.elapsed() >= NO_CHANGE_AFTER) {
+        if still_since.elapsed() >= QUIET {
             return Ok((last, true));
         }
     }

@@ -9,6 +9,7 @@ use zbus::{
     zvariant::OwnedObjectPath,
 };
 
+use crate::controls::assign_ids;
 use crate::error::TendrilError;
 use crate::model::{
     Bounds, ElementDescriptor, ElementListInput, ElementListOutput, TargetKind, TargetSelector,
@@ -80,7 +81,7 @@ pub fn discover_elements(
         elements = root_elements_from_targets(&targets);
     }
 
-    assign_snapshot_ids(&mut elements);
+    assign_ids(&mut elements);
     Ok(ElementListOutput {
         adapter: adapter.clone(),
         target: input.target.clone(),
@@ -110,7 +111,7 @@ fn load_fixture(
     })?;
 
     let mut elements = fixture.elements;
-    assign_snapshot_ids(&mut elements);
+    assign_ids(&mut elements);
     Ok(Some(ElementListOutput {
         adapter: adapter.clone(),
         target: input.target.clone(),
@@ -190,14 +191,6 @@ fn target_selector_from_platform(target: &PlatformTargetDescriptor) -> TargetSel
         CaptureTargetKind::Display => TargetSelector::Display {
             id: target.id.clone(),
         },
-    }
-}
-
-fn assign_snapshot_ids(elements: &mut [ElementDescriptor]) {
-    for (index, element) in elements.iter_mut().enumerate() {
-        if element.id.trim().is_empty() || element.id.starts_with("auto:") {
-            element.id = (index + 1).to_string();
-        }
     }
 }
 
@@ -305,7 +298,6 @@ fn run_macos_accessibility_listing(
             let role = json_str(value, "role").unwrap_or("element").to_owned();
             let name = json_str(value, "name")
                 .or_else(|| json_str(value, "description"))
-                .or_else(|| json_str(value, "value"))
                 .unwrap_or(&role)
                 .to_owned();
             let bounds = value.get("bounds").map(|bounds| Bounds {
@@ -350,12 +342,17 @@ fn macos_accessibility_listing_jxa(
     let target_y = target.bounds.y;
     let target_width = target.bounds.width;
     let target_height = target.bounds.height;
+    let window_id = match target.kind {
+        CaptureTargetKind::Window => target.id.parse::<i64>().unwrap_or(-1),
+        CaptureTargetKind::Display => -1,
+    };
     let include_offscreen = if include_offscreen { "true" } else { "false" };
     format!(
         r"ObjC.import('ApplicationServices');
 (function () {{
   var pid = {process_id};
   var target = {{ x: {target_x}, y: {target_y}, width: {target_width}, height: {target_height} }};
+  var targetWindowId = {window_id};
   var includeOffscreen = {include_offscreen};
   var maxElements = {MAX_MACOS_ELEMENTS};
   var app = $.AXUIElementCreateApplication(pid);
@@ -370,17 +367,12 @@ fn macos_accessibility_listing_jxa(
     if (err !== 0 || !ref[0]) return null;
     return ObjC.castRefToObject(ref[0]);
   }}
-  function point(value) {{
+  // JXA cannot read a struct that a C function fills in. The value's own description has the
+  // numbers: `{{value = x:300.000000 y:31.000000 type = kAXValueCGPointType}}`.
+  function numbers(value) {{
     if (!value) return null;
-    var p = $.CGPointMake(0, 0);
-    if (!$.AXValueGetValue(value, 1, Ref(p))) return null;
-    return {{ x: Math.round(p.x), y: Math.round(p.y) }};
-  }}
-  function size(value) {{
-    if (!value) return null;
-    var s = $.CGSizeMake(0, 0);
-    if (!$.AXValueGetValue(value, 2, Ref(s))) return null;
-    return {{ width: Math.round(s.width), height: Math.round(s.height) }};
+    var found = String(unwrap(value.description)).match(/value = [xw]:(-?[\d.]+) [yh]:(-?[\d.]+)/);
+    return found ? [Math.round(Number(found[1])), Math.round(Number(found[2]))] : null;
   }}
   function intersects(bounds) {{
     if (includeOffscreen || !bounds) return true;
@@ -393,6 +385,11 @@ fn macos_accessibility_listing_jxa(
     var text = String(unwrap(value));
     return text.length === 0 ? null : text;
   }}
+  // The text beside a control that says what it is for.
+  function labelOf(element) {{
+    var label = attr(element, 'AXTitleUIElement');
+    return label ? textAttr(label, 'AXValue') || textAttr(label, 'AXTitle') : null;
+  }}
   function roleName(role) {{
     if (!role) return 'element';
     return String(unwrap(role)).replace(/^AX/, '').toLowerCase();
@@ -403,10 +400,13 @@ fn macos_accessibility_listing_jxa(
     var title = textAttr(element, 'AXTitle');
     var desc = textAttr(element, 'AXDescription');
     var value = textAttr(element, 'AXValue');
-    var pos = point(attr(element, 'AXPosition'));
-    var sz = size(attr(element, 'AXSize'));
-    var bounds = (pos && sz) ? {{ x: pos.x, y: pos.y, width: sz.width, height: sz.height }} : null;
-    var name = title || desc || value || role;
+    var place = numbers(attr(element, 'AXPosition'));
+    var size = numbers(attr(element, 'AXSize'));
+    var bounds = (place && size) ? {{ x: place[0], y: place[1], width: size[0], height: size[1] }} : null;
+    // What a field holds is not its name.
+    var name = title || desc || labelOf(element) || textAttr(element, 'AXPlaceholderValue') ||
+               (role === 'statictext' ? value : null) ||
+               textAttr(element, 'AXRoleDescription') || role;
     if (intersects(bounds)) {{
       out.push({{ role: role, name: name, description: desc, value: value, bounds: bounds, path: path.concat([name]) }});
     }}
@@ -417,7 +417,20 @@ fn macos_accessibility_listing_jxa(
       walk(children.objectAtIndex(i), depth + 1, path.concat([name]));
     }}
   }}
-  walk(app, 0, []);
+  // Only the window asked for: another of the same program may lie over it.
+  function windowOf(app) {{
+    if (targetWindowId < 0) return null;
+    ObjC.bindFunction('_AXUIElementGetWindow', ['int', ['id', 'pointer']]);
+    var windows = attr(app, 'AXWindows');
+    for (var i = 0; windows && i < windows.count; i += 1) {{
+      var number = Ref('uint32', 0);
+      if ($._AXUIElementGetWindow(windows.objectAtIndex(i), number) === 0 && number[0] === targetWindowId) {{
+        return windows.objectAtIndex(i);
+      }}
+    }}
+    return null;
+  }}
+  walk(windowOf(app) || app, 0, []);
   return JSON.stringify(out);
 }}());
 "
@@ -431,10 +444,7 @@ fn discover_x11_elements(
 ) -> Vec<ElementDescriptor> {
     match run_atspi_accessibility_listing(targets, include_offscreen) {
         Ok(elements) if !elements.is_empty() => {
-            notes.push(
-                "X11 element discovery used AT-SPI accessibility metadata; element bounds are screen coordinates and click(<id>) resolves them through the existing target-relative DSL contract."
-                    .to_owned(),
-            );
+            notes.push("X11 element discovery used AT-SPI accessibility metadata.".to_owned());
             elements
         }
         Ok(_) => {
@@ -649,8 +659,7 @@ fn discover_windows_elements(
     }
     if !elements.is_empty() {
         notes.push(
-            "Windows element discovery used native Win32 window/control enumeration; element bounds are screen coordinates and click(<id>) resolves them through the shared target-relative DSL contract."
-                .to_owned(),
+            "Windows element discovery used native Win32 window/control enumeration.".to_owned(),
         );
     }
     elements
@@ -727,10 +736,7 @@ fn discover_wayland_elements(
 ) -> Vec<ElementDescriptor> {
     match run_atspi_accessibility_listing(targets, include_offscreen) {
         Ok(elements) if !elements.is_empty() => {
-            notes.push(
-                "Wayland element discovery used AT-SPI accessibility metadata; element bounds are screen coordinates and click(<id>) resolves them through the existing target-relative DSL contract."
-                    .to_owned(),
-            );
+            notes.push("Wayland element discovery used AT-SPI accessibility metadata.".to_owned());
             elements
         }
         Ok(_) => {
@@ -779,28 +785,43 @@ impl AtspiClient {
             .ok()
             .filter(|value| !value.trim().is_empty())
             .map_or_else(query_atspi_bus_address, Ok)?;
-        let connection = ConnectionBuilder::address(address.as_str())
-            .map_err(|error| format!("failed to configure AT-SPI bus connection: {error}"))?
-            .build()
+        let connection = connect_to_bus(&address)
             .map_err(|error| format!("failed to connect to AT-SPI bus: {error}"))?;
         Ok(Self { connection })
     }
 
+    /// The running applications are the children of the registry's root object.
     fn applications(&self) -> Result<Vec<AtspiObjectRef>, String> {
-        let registry = Proxy::new(
+        let root = Proxy::new(
             &self.connection,
             "org.a11y.atspi.Registry",
-            "/org/a11y/atspi/registry",
-            "org.a11y.atspi.Registry",
+            "/org/a11y/atspi/accessible/root",
+            "org.a11y.atspi.Accessible",
         )
         .map_err(|error| format!("failed to create AT-SPI registry proxy: {error}"))?;
-        let applications: Vec<(String, OwnedObjectPath)> = registry
-            .call("GetApplications", &())
-            .map_err(|error| format!("AT-SPI Registry.GetApplications failed: {error}"))?;
+        let applications: Vec<(String, OwnedObjectPath)> = root
+            .call("GetChildren", &())
+            .map_err(|error| format!("AT-SPI did not list the running applications: {error}"))?;
         Ok(applications
             .into_iter()
             .map(AtspiObjectRef::from_tuple)
             .collect())
+    }
+
+    /// The process at the other end of the accessibility bus.
+    fn process_id(&self, object: &AtspiObjectRef) -> Option<u32> {
+        Proxy::new(
+            &self.connection,
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+        )
+        .ok()?
+        .call(
+            "GetConnectionUnixProcessID",
+            &(object.destination.as_str(),),
+        )
+        .ok()
     }
 
     fn accessible_proxy(&self, object: &AtspiObjectRef) -> Result<Proxy<'static>, String> {
@@ -832,21 +853,31 @@ impl AtspiClient {
         )
         .map_err(|error| format!("failed to create AT-SPI Action proxy: {error}"))
     }
+}
 
-    fn application_proxy(&self, object: &AtspiObjectRef) -> Result<Proxy<'static>, String> {
-        Proxy::new_owned(
-            self.connection.clone(),
-            object.destination.clone(),
-            object.path.clone(),
-            "org.a11y.atspi.Application".to_owned(),
-        )
-        .map_err(|error| format!("failed to create AT-SPI Application proxy: {error}"))
+/// Connect to the first address that answers. A D-Bus address may be a list joined with `;`,
+/// which zbus does not read.
+#[cfg(target_os = "linux")]
+fn connect_to_bus(addresses: &str) -> Result<Connection, String> {
+    let mut last_error = "the address is empty".to_owned();
+    for address in addresses.split(';').filter(|address| !address.is_empty()) {
+        match ConnectionBuilder::address(address).and_then(ConnectionBuilder::build) {
+            Ok(connection) => return Ok(connection),
+            Err(error) => last_error = error.to_string(),
+        }
     }
+    Err(last_error)
 }
 
 #[cfg(target_os = "linux")]
 fn query_atspi_bus_address() -> Result<String, String> {
-    let session = Connection::session()
+    let session = std::env::var("DBUS_SESSION_BUS_ADDRESS")
+        .ok()
+        .filter(|addresses| addresses.contains(';'))
+        .map_or_else(
+            || Connection::session().map_err(|error| error.to_string()),
+            |addresses| connect_to_bus(&addresses),
+        )
         .map_err(|error| format!("failed to connect to session bus for org.a11y.Bus: {error}"))?;
     let bus = Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus")
         .map_err(|error| format!("failed to create org.a11y.Bus proxy: {error}"))?;
@@ -876,7 +907,7 @@ fn run_atspi_accessibility_listing(
             if elements.len() >= MAX_ATSPI_ELEMENTS {
                 return Ok(elements);
             }
-            let process_id = atspi_application_process_id(&client, application);
+            let process_id = client.process_id(application);
             if target.kind == CaptureTargetKind::Window
                 && target.process_id.is_some()
                 && process_id.is_some()
@@ -887,7 +918,7 @@ fn run_atspi_accessibility_listing(
             let app_name = atspi_accessible_name(&client, application)
                 .filter(|name| !name.trim().is_empty())
                 .or_else(|| target.app_name.clone());
-            let mut visited = HashSet::new();
+            let mut visited = other_atspi_windows(&client, application, target);
             let root_path = app_name.clone().into_iter().collect::<Vec<_>>();
             walk_atspi_tree(
                 &client,
@@ -905,6 +936,54 @@ fn run_atspi_accessibility_listing(
     }
 
     Ok(elements)
+}
+
+/// The program's windows that are not the target, although they may lie over it.
+///
+/// They are told apart by title, and by place when several have the same. A window without a title
+/// is a menu or a list that belongs to another.
+#[cfg(target_os = "linux")]
+fn other_atspi_windows(
+    client: &AtspiClient,
+    application: &AtspiObjectRef,
+    target: &PlatformTargetDescriptor,
+) -> HashSet<String> {
+    if target.kind != CaptureTargetKind::Window {
+        return HashSet::new();
+    }
+    let title = target.title.as_deref().unwrap_or(&target.name);
+    let Ok(accessible) = client.accessible_proxy(application) else {
+        return HashSet::new();
+    };
+    let windows = atspi_children(&accessible)
+        .into_iter()
+        .filter_map(|window| {
+            let name = atspi_accessible_name(client, &window)?;
+            let bounds = atspi_component_extents(client, &window);
+            (!name.trim().is_empty()).then(|| (window.key(), name, bounds))
+        })
+        .collect::<Vec<_>>();
+    let distance = |bounds: &Option<Bounds>| {
+        bounds.as_ref().map_or(u64::MAX, |bounds| {
+            u64::from(bounds.x.abs_diff(target.bounds.x))
+                + u64::from(bounds.y.abs_diff(target.bounds.y))
+                + u64::from(bounds.width.abs_diff(target.bounds.width))
+                + u64::from(bounds.height.abs_diff(target.bounds.height))
+        })
+    };
+    let Some(this) = windows
+        .iter()
+        .filter(|(_, name, _)| name.trim() == title.trim())
+        .min_by_key(|(_, _, bounds)| distance(bounds))
+        .map(|(key, _, _)| key.clone())
+    else {
+        return HashSet::new();
+    };
+    windows
+        .into_iter()
+        .map(|(key, _, _)| key)
+        .filter(|key| *key != this)
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -933,17 +1012,27 @@ fn walk_atspi_tree(
     };
     let role = atspi_role_name(&accessible);
     let name = atspi_string_property(&accessible, "Name")
+        .or_else(|| atspi_label(client, &accessible))
         .or_else(|| atspi_string_property(&accessible, "Description"))
         .unwrap_or_else(|| role.clone());
     let description = atspi_string_property(&accessible, "Description");
-    let value = atspi_value_text(client, object);
-    let bounds = atspi_component_extents(client, object);
+    let value = if matches!(role.as_str(), "text" | "entry") {
+        atspi_field_text(client, object)
+    } else {
+        atspi_value_text(client, object)
+    };
+    // The application itself has no place on the screen.
+    let bounds = (depth > 0)
+        .then(|| atspi_component_extents(client, object))
+        .flatten();
     let mut path = parent_path.to_vec();
     if path.last() != Some(&name) {
         path.push(name.clone());
     }
 
-    if atspi_element_in_scope(bounds.as_ref(), &target.bounds, include_offscreen) {
+    if atspi_element_in_scope(bounds.as_ref(), &target.bounds, include_offscreen)
+        && (include_offscreen || atspi_is_showing(&accessible))
+    {
         let mut actions = atspi_action_names(client, object);
         if bounds.is_some() && !actions.iter().any(|action| action == "click") {
             actions.insert(0, "click".to_owned());
@@ -993,19 +1082,33 @@ fn parent_path_for_child(parent_path: &[String], name: &str) -> Vec<String> {
 }
 
 #[cfg(target_os = "linux")]
-fn atspi_application_process_id(client: &AtspiClient, object: &AtspiObjectRef) -> Option<u32> {
-    let application = client.application_proxy(object).ok()?;
-    let id = application
-        .get_property::<i32>("Id")
-        .ok()
-        .or_else(|| application.call::<_, _, i32>("GetId", &()).ok())?;
-    u32::try_from(id).ok()
-}
-
-#[cfg(target_os = "linux")]
 fn atspi_accessible_name(client: &AtspiClient, object: &AtspiObjectRef) -> Option<String> {
     let accessible = client.accessible_proxy(object).ok()?;
     atspi_string_property(&accessible, "Name")
+}
+
+/// The text of the label that belongs to a control without a name of its own.
+#[cfg(target_os = "linux")]
+fn atspi_label(client: &AtspiClient, accessible: &Proxy<'_>) -> Option<String> {
+    const LABELLED_BY: u32 = 2;
+    let relations: Vec<(u32, Vec<(String, OwnedObjectPath)>)> =
+        accessible.call("GetRelationSet", &()).ok()?;
+    let (_, labels) = relations
+        .into_iter()
+        .find(|(relation, _)| *relation == LABELLED_BY)?;
+    let label = labels.into_iter().next().map(AtspiObjectRef::from_tuple)?;
+    atspi_accessible_name(client, &label)
+}
+
+/// Whether a control can be seen: a page of a notebook that is not in front cannot.
+#[cfg(target_os = "linux")]
+fn atspi_is_showing(accessible: &Proxy<'_>) -> bool {
+    const SHOWING: u32 = 25;
+    accessible
+        .call::<_, _, Vec<u32>>("GetState", &())
+        .map_or(true, |states| {
+            states.first().is_none_or(|low| low & (1 << SHOWING) != 0)
+        })
 }
 
 #[cfg(target_os = "linux")]
@@ -1043,6 +1146,23 @@ fn atspi_string_property(proxy: &Proxy<'_>, property: &str) -> Option<String> {
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
+}
+
+/// The start of what a field holds. Password fields have a role of their own and are not read.
+#[cfg(target_os = "linux")]
+fn atspi_field_text(client: &AtspiClient, object: &AtspiObjectRef) -> Option<String> {
+    const MOST: i32 = 200;
+    let text = Proxy::new(
+        &client.connection,
+        object.destination.as_str(),
+        object.path.as_str(),
+        "org.a11y.atspi.Text",
+    )
+    .ok()?;
+    let length = text.get_property::<i32>("CharacterCount").ok()?;
+    text.call::<_, _, String>("GetText", &(0, length.min(MOST)))
+        .ok()
+        .filter(|text| !text.is_empty())
 }
 
 #[cfg(target_os = "linux")]
@@ -1199,14 +1319,14 @@ fn json_u32(value: &Value, key: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::{
-        assign_snapshot_ids, atspi_element_in_scope, bounds_overlap, json_i32, json_str, json_u32,
+        atspi_element_in_scope, bounds_overlap, json_i32, json_str, json_u32,
         macos_accessibility_listing_jxa, macos_accessibility_query_targets, matching_targets,
         normalize_atspi_action, normalize_atspi_role, parent_path_for_child, parse_offset_only,
         parse_size_offset, parse_x11_geometry_from_line, parse_xwininfo_line, push_unique_target,
         quoted_segment, selector_matches_kind, split_geometry_offsets,
         target_selector_from_platform, window_targets_for_scope,
     };
-    use crate::model::{Bounds, ElementDescriptor, ElementListInput, ScaleFactor, TargetSelector};
+    use crate::model::{Bounds, ElementListInput, ScaleFactor, TargetSelector};
     use crate::platform::{CaptureTargetKind, TargetDescriptor, TargetInventory};
     use std::collections::HashSet;
 
@@ -1285,33 +1405,6 @@ mod tests {
             target_selector_from_platform(&display),
             TargetSelector::Display { id: "2".to_owned() }
         );
-    }
-
-    #[test]
-    fn assign_snapshot_ids_renumbers_blank_and_auto_ids_but_keeps_real_ones() {
-        fn element(id: &str) -> ElementDescriptor {
-            ElementDescriptor {
-                id: id.to_owned(),
-                role: "button".to_owned(),
-                name: "OK".to_owned(),
-                description: None,
-                value: None,
-                bounds: None,
-                target: None,
-                path: Vec::new(),
-                actions: Vec::new(),
-                app_name: None,
-                process_id: None,
-            }
-        }
-
-        let mut elements = vec![element("btn"), element("   "), element("auto:xyz")];
-        assign_snapshot_ids(&mut elements);
-        // A real id is preserved; a blank id and an auto: id are replaced with
-        // their 1-based positions.
-        assert_eq!(elements[0].id, "btn");
-        assert_eq!(elements[1].id, "2");
-        assert_eq!(elements[2].id, "3");
     }
 
     #[test]

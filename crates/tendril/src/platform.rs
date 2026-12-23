@@ -695,7 +695,29 @@ pub trait CaptureAdapter {
 pub trait InputControlAdapter {
     fn input_support(&self) -> Result<FeatureSupport, PlatformAdapterError>;
 
-    fn execute_input(&self, _request: &InputRequest) -> Result<InputOutcome, TendrilError>;
+    fn execute_input(
+        &self,
+        request: &InputRequest,
+        steps: &dyn Steps,
+    ) -> Result<InputOutcome, TendrilError>;
+}
+
+/// What happens before each action of a run.
+pub trait Steps {
+    /// The actions to send for `action`, which may name a control that has to be found first. An
+    /// error stops the run before it.
+    fn ready(&self, index: usize, action: &InputAction) -> Result<Vec<InputAction>, TendrilError>;
+}
+
+/// Sends every action as it is.
+#[cfg(test)]
+pub(crate) struct AsGiven;
+
+#[cfg(test)]
+impl Steps for AsGiven {
+    fn ready(&self, _: usize, action: &InputAction) -> Result<Vec<InputAction>, TendrilError> {
+        Ok(vec![action.clone()])
+    }
 }
 
 pub trait PermissionAdapter {
@@ -1249,12 +1271,16 @@ impl InputControlAdapter for MacOsAdapter {
             ]))
     }
 
-    fn execute_input(&self, request: &InputRequest) -> Result<InputOutcome, TendrilError> {
+    fn execute_input(
+        &self,
+        request: &InputRequest,
+        steps: &dyn Steps,
+    ) -> Result<InputOutcome, TendrilError> {
         if let Some(outcome) = load_input_fixture(self.platform(), request)? {
             return Ok(outcome);
         }
 
-        execute_macos_input(self.platform(), request)
+        execute_macos_input(self.platform(), request, steps)
     }
 }
 
@@ -1457,7 +1483,11 @@ impl InputControlAdapter for LinuxAdapter {
         }
     }
 
-    fn execute_input(&self, request: &InputRequest) -> Result<InputOutcome, TendrilError> {
+    fn execute_input(
+        &self,
+        request: &InputRequest,
+        steps: &dyn Steps,
+    ) -> Result<InputOutcome, TendrilError> {
         if let Some(outcome) = load_input_fixture(self.platform(), request)? {
             return Ok(outcome);
         }
@@ -1467,6 +1497,7 @@ impl InputControlAdapter for LinuxAdapter {
             self.context.session,
             self.context.x11_display.as_deref(),
             request,
+            steps,
         )
     }
 }
@@ -1592,12 +1623,16 @@ impl InputControlAdapter for WindowsAdapter {
         ]))
     }
 
-    fn execute_input(&self, request: &InputRequest) -> Result<InputOutcome, TendrilError> {
+    fn execute_input(
+        &self,
+        request: &InputRequest,
+        steps: &dyn Steps,
+    ) -> Result<InputOutcome, TendrilError> {
         if let Some(outcome) = load_input_fixture(self.platform(), request)? {
             return Ok(outcome);
         }
 
-        execute_windows_input(self.platform(), request)
+        execute_windows_input(self.platform(), request, steps)
     }
 }
 
@@ -2174,10 +2209,11 @@ fn execute_linux_input(
     // Only the Linux X11 path reads the display.
     #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] x11_display: Option<&str>,
     request: &InputRequest,
+    steps: &dyn Steps,
 ) -> Result<InputOutcome, TendrilError> {
     match session {
         #[cfg(target_os = "linux")]
-        DesktopSession::X11 => x11::execute_input(platform, x11_display, request),
+        DesktopSession::X11 => x11::execute_input(platform, x11_display, request, steps),
         #[cfg(not(target_os = "linux"))]
         DesktopSession::X11 => Err(TendrilError::from(PlatformAdapterError::unsupported(
             Capability::InputControl,
@@ -2186,7 +2222,7 @@ fn execute_linux_input(
             "X11 input control is only available on Linux builds.",
             None,
         ))),
-        DesktopSession::Wayland => wayland_input::execute_input(platform, request),
+        DesktopSession::Wayland => wayland_input::execute_input(platform, request, steps),
         _ => Err(TendrilError::from(PlatformAdapterError::unsupported(
             Capability::InputControl,
             platform,
@@ -2200,6 +2236,7 @@ fn execute_linux_input(
 fn execute_macos_input(
     _platform: PlatformKind,
     request: &InputRequest,
+    steps: &dyn Steps,
 ) -> Result<InputOutcome, TendrilError> {
     let keyboard_input = request.text.is_some() || request.actions.iter().any(action_is_keyboard);
     let mut focus_required = keyboard_input || matches!(request.target, CaptureTargetKind::Window);
@@ -2273,10 +2310,12 @@ fn execute_macos_input(
     }
 
     for (action_index, action) in request.actions.iter().enumerate() {
-        let label = action_label(action);
-        dispatch_macos_action(request, action, action_index, &label)?;
-        if !matches!(action, InputAction::Wait { .. }) {
-            std::thread::sleep(reliability_delay());
+        for action in &steps.ready(action_index, action)? {
+            let label = action_label(action);
+            dispatch_macos_action(request, action, action_index, &label)?;
+            if !matches!(action, InputAction::Wait { .. }) {
+                std::thread::sleep(reliability_delay());
+            }
         }
     }
 
@@ -2333,13 +2372,11 @@ fn dispatch_macos_action(
             let script = macos_mouse_jxa_script(*button, absolute_x, absolute_y, None);
             run_macos_osascript_jxa_for_input(&script, "dispatch", Some(action_index), Some(label))
         }
-        InputAction::PointerMove { .. } => Err(input_execution_error(
-            "unsupported_pointer_move_action",
-            "move(...) and hover(...) are currently implemented for Linux/X11 input delivery; this adapter does not yet support native pointer-only motion".to_owned(),
-            "dispatch",
-            Some(action_index),
-            Some(label),
-        )),
+        InputAction::PointerMove { x, y } => {
+            let (absolute_x, absolute_y) = relative_point_to_absolute(&request.bounds, *x, *y);
+            let script = macos_pointer_move_jxa_script(absolute_x, absolute_y);
+            run_macos_osascript_jxa_for_input(&script, "dispatch", Some(action_index), Some(label))
+        }
         InputAction::DoubleClick { x, y } => {
             let (absolute_x, absolute_y) = relative_point_to_absolute(&request.bounds, *x, *y);
             let script = macos_double_click_jxa_script(MouseButton::Left, absolute_x, absolute_y);
@@ -2357,9 +2394,10 @@ fn dispatch_macos_action(
             let script = macos_scroll_jxa_script(absolute_x, absolute_y, *dy);
             run_macos_osascript_jxa_for_input(&script, "dispatch", Some(action_index), Some(label))
         }
-        InputAction::ElementClick { .. } => Err(input_execution_error(
-            "unresolved_element_click_action",
-            "click(<element-id>) should be resolved to target coordinates before reaching the macOS input adapter".to_owned(),
+        InputAction::ElementClick { .. } | InputAction::Fill { .. } => Err(input_execution_error(
+            "unresolved_control_action",
+            "a named control should have been found before reaching the macOS input adapter"
+                .to_owned(),
             "dispatch",
             Some(action_index),
             Some(label),
@@ -2473,13 +2511,15 @@ impl WindowsRuntimeBackend for NativeWindowsRuntime {
 fn execute_windows_input(
     platform: PlatformKind,
     request: &InputRequest,
+    steps: &dyn Steps,
 ) -> Result<InputOutcome, TendrilError> {
-    execute_windows_input_with_runtime(platform, request, &WINDOWS_RUNTIME)
+    execute_windows_input_with_runtime(platform, request, steps, &WINDOWS_RUNTIME)
 }
 
 fn execute_windows_input_with_runtime(
     _platform: PlatformKind,
     request: &InputRequest,
+    steps: &dyn Steps,
     runtime: &dyn WindowsRuntimeBackend,
 ) -> Result<InputOutcome, TendrilError> {
     let keyboard_input = request.text.is_some() || request.actions.iter().any(action_is_keyboard);
@@ -2540,10 +2580,12 @@ fn execute_windows_input_with_runtime(
     }
 
     for (action_index, action) in request.actions.iter().enumerate() {
-        let label = action_label(action);
-        dispatch_windows_action_with_runtime(runtime, request, action, action_index, &label)?;
-        if !matches!(action, InputAction::Wait { .. }) {
-            std::thread::sleep(reliability_delay());
+        for action in &steps.ready(action_index, action)? {
+            let label = action_label(action);
+            dispatch_windows_action_with_runtime(runtime, request, action, action_index, &label)?;
+            if !matches!(action, InputAction::Wait { .. }) {
+                std::thread::sleep(reliability_delay());
+            }
         }
     }
 
@@ -2624,7 +2666,7 @@ fn dispatch_windows_action_with_runtime(
         }
         InputAction::PointerMove { .. } => Err(input_execution_error(
             "unsupported_pointer_move_action",
-            "move(...) and hover(...) are currently implemented for Linux/X11 input delivery; this adapter does not yet support native pointer-only motion".to_owned(),
+            "move(...) and hover(...) work on Linux/X11 and macOS; this adapter does not yet support native pointer-only motion".to_owned(),
             "dispatch",
             Some(action_index),
             Some(label),
@@ -2653,9 +2695,9 @@ fn dispatch_windows_action_with_runtime(
             Some(action_index),
             Some(label),
         )),
-        InputAction::ElementClick { .. } => Err(input_execution_error(
-            "unresolved_element_click_action",
-            "click(<element-id>) should be resolved to target coordinates before reaching the Windows input adapter".to_owned(),
+        InputAction::ElementClick { .. } | InputAction::Fill { .. } => Err(input_execution_error(
+            "unresolved_control_action",
+            "a named control should have been found before reaching the Windows input adapter".to_owned(),
             "dispatch",
             Some(action_index),
             Some(label),
@@ -2727,6 +2769,7 @@ fn action_is_keyboard(action: &InputAction) -> bool {
             | InputAction::Hold { .. }
             | InputAction::Release { .. }
             | InputAction::Send { .. }
+            | InputAction::Fill { .. }
     )
 }
 
@@ -2816,14 +2859,18 @@ ObjC.import('ApplicationServices');
     // the front. Failures here are non-fatal — we still activate the app and
     // let input dispatch proceed against whatever window is frontmost.
     try {{
-        var getWindowFn = null;
-        try {{
-            // _AXUIElementGetWindow is a private but widely-relied-upon helper
-            // that maps an AXUIElement to its CGWindowID. JXA cannot resolve it
-            // through `$.` lookup, so bind it explicitly.
-            getWindowFn = ObjC.bindFunction('_AXUIElementGetWindow', ['int', ['id', 'pointer']]);
-        }} catch (bindError) {{
-            getWindowFn = null;
+        // _AXUIElementGetWindow is a private but widely-relied-upon helper that maps an
+        // AXUIElement to its CGWindowID. JXA has to be told about it first.
+        ObjC.bindFunction('_AXUIElementGetWindow', ['int', ['id', 'pointer']]);
+
+        // JXA cannot read a struct that a C function fills in. The value's own description has
+        // the numbers: `{{value = x:300.000000 y:31.000000 type = kAXValueCGPointType}}`.
+        function numbers(element, name) {{
+            var ref = Ref();
+            if ($.AXUIElementCopyAttributeValue(element, $(name), ref) !== 0) return null;
+            var text = String(ObjC.unwrap(ObjC.castRefToObject(ref[0]).description));
+            var found = text.match(/value = [xw]:(-?[\d.]+) [yh]:(-?[\d.]+)/);
+            return found ? [Number(found[1]), Number(found[2])] : null;
         }}
 
         var axApp = $.AXUIElementCreateApplication(pid);
@@ -2834,52 +2881,32 @@ ObjC.import('ApplicationServices');
                 var nsWindows = ObjC.castRefToObject(windowsRef[0]);
                 var count = nsWindows.count;
                 var matched = null;
+                var nearest = null;
                 var bestScore = Infinity;
-                for (var i = 0; i < count; i += 1) {{
+                for (var i = 0; i < count && matched === null; i += 1) {{
                     var win = nsWindows.objectAtIndex(i);
-
-                    if (matched === null && getWindowFn !== null && targetWindowId >= 0) {{
-                        try {{
-                            var widRef = Ref('uint32', 0);
-                            var widErr = getWindowFn(win, widRef);
-                            if (widErr === 0 && widRef[0] === targetWindowId) {{
-                                matched = win;
-                                continue;
-                            }}
-                        }} catch (widLookupError) {{
-                            // ignore and fall back to bounds matching
-                        }}
-                    }}
-
                     try {{
-                        var posRef = Ref();
-                        var sizeRef = Ref();
-                        if ($.AXUIElementCopyAttributeValue(win, $('AXPosition'), posRef) !== 0) {{
-                            continue;
+                        var number = Ref('uint32', 0);
+                        if ($._AXUIElementGetWindow(win, number) === 0 && number[0] === targetWindowId) {{
+                            matched = win;
                         }}
-                        if ($.AXUIElementCopyAttributeValue(win, $('AXSize'), sizeRef) !== 0) {{
-                            continue;
-                        }}
-                        var posOut = $.CGPointMake(0, 0);
-                        var sizeOut = $.CGSizeMake(0, 0);
-                        // kAXValueCGPointType = 1, kAXValueCGSizeType = 2
-                        if (!$.AXValueGetValue(posRef[0], 1, Ref(posOut))) continue;
-                        if (!$.AXValueGetValue(sizeRef[0], 2, Ref(sizeOut))) continue;
-                        var dx = posOut.x - targetX;
-                        var dy = posOut.y - targetY;
-                        var dw = sizeOut.width - targetWidth;
-                        var dh = sizeOut.height - targetHeight;
-                        var score = dx * dx + dy * dy + dw * dw + dh * dh;
-                        if (score < bestScore) {{
-                            bestScore = score;
-                            if (matched === null) {{
-                                matched = win;
-                            }}
-                        }}
-                    }} catch (matchError) {{
-                        // continue scanning
+                    }} catch (widLookupError) {{
+                        // The bounds decide.
+                    }}
+                    var place = numbers(win, 'AXPosition');
+                    var size = numbers(win, 'AXSize');
+                    if (place === null || size === null) continue;
+                    var dx = place[0] - targetX;
+                    var dy = place[1] - targetY;
+                    var dw = size[0] - targetWidth;
+                    var dh = size[1] - targetHeight;
+                    var score = dx * dx + dy * dy + dw * dw + dh * dh;
+                    if (score < bestScore) {{
+                        bestScore = score;
+                        nearest = win;
                     }}
                 }}
+                if (matched === null) matched = nearest;
                 if (matched !== null) {{
                     $.AXUIElementPerformAction(matched, $('AXRaise'));
                 }}
@@ -3013,6 +3040,22 @@ fn macos_keyboard_jxa_script(key_code: u16, post_down: bool, post_up: bool) -> S
 ",
         post_down_call = if post_down { "post(true);\n    " } else { "" },
         post_up_call = if post_up { "post(false);\n" } else { "" },
+    )
+}
+
+fn macos_pointer_move_jxa_script(x: i32, y: i32) -> String {
+    format!(
+        r"ObjC.import('CoreGraphics');
+(function () {{
+    var point = $.CGPointMake({x}, {y});
+    var event = $.CGEventCreateMouseEvent(null, $.kCGEventMouseMoved, point, $.kCGMouseButtonLeft);
+    if (!event) {{
+        throw new Error('failed to create mouse event');
+    }}
+    $.CGWarpMouseCursorPosition(point);
+    $.CGEventPost($.kCGHIDEventTap, event);
+}}());
+"
     )
 }
 
@@ -3431,7 +3474,7 @@ fn x11_socket_available(path_exists: &dyn Fn(&std::path::Path) -> bool) -> bool 
 #[cfg(test)]
 mod tests {
     use super::{
-        AdapterContext, Bounds, CaptureAdapter, CaptureTargetKind, DesktopSession,
+        AdapterContext, AsGiven, Bounds, CaptureAdapter, CaptureTargetKind, DesktopSession,
         InputControlAdapter, InputRequest, LinuxAdapter, MacOsAdapter, ModifierKey, MouseButton,
         PermissionAdapter, PermissionKind, PermissionState, PlatformAdapter, PlatformAdapterError,
         PlatformKind, TargetDescriptor, TargetInventory, WAYLAND_PORTAL_FALLBACK_TIMEOUT_MS,
@@ -3761,9 +3804,13 @@ mod tests {
             ],
         };
 
-        let outcome =
-            execute_windows_input_with_runtime(PlatformKind::Windows11, &request, &runtime)
-                .expect("mocked windows input should succeed");
+        let outcome = execute_windows_input_with_runtime(
+            PlatformKind::Windows11,
+            &request,
+            &AsGiven,
+            &runtime,
+        )
+        .expect("mocked windows input should succeed");
 
         assert!(outcome.focus_required);
         assert!(outcome.focus_transferred);
@@ -3807,9 +3854,13 @@ mod tests {
             actions: Vec::new(),
         };
 
-        let outcome =
-            execute_windows_input_with_runtime(PlatformKind::Windows11, &request, &runtime)
-                .expect("mocked windows text input should succeed");
+        let outcome = execute_windows_input_with_runtime(
+            PlatformKind::Windows11,
+            &request,
+            &AsGiven,
+            &runtime,
+        )
+        .expect("mocked windows text input should succeed");
 
         assert!(outcome.focus_required);
         assert!(!outcome.focus_transferred);
