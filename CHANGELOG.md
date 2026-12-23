@@ -9,7 +9,7 @@ Tendril follows [Semantic Versioning](https://semver.org/). Release notes are cu
 
 ### Fixed
 - Release checksum staging no longer assumes `awk` is available in the minimal self-hosted runner PATH; shell-only digest extraction keeps tag repair dispatches portable across the release fleet (bd-598fb2).
-- The release matrix now uses the repository's real `aarch64-darwin` runner label and cross-compiles a static `aarch64-linux` musl binary with Nixpkgs' host-runnable cross Cargo/rustc/compiler wrappers on a self-hosted x86_64 runner, avoiding unavailable ARM runners, rustup target downloads, and the heavyweight desktop dev shell (bd-11731d).
+- Release binaries for Linux are static and run on any distribution, on x86-64 and ARM. Each target builds on a GitHub runner of its own kind, and the release appears only when every archive is there. 0.0.3 shipped its Linux archive as a Nix wrapper script (bd-11731d).
 
 ## [0.0.4] - 2026-08-01
 
