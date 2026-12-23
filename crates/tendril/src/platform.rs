@@ -2372,13 +2372,11 @@ fn dispatch_macos_action(
             let script = macos_mouse_jxa_script(*button, absolute_x, absolute_y, None);
             run_macos_osascript_jxa_for_input(&script, "dispatch", Some(action_index), Some(label))
         }
-        InputAction::PointerMove { .. } => Err(input_execution_error(
-            "unsupported_pointer_move_action",
-            "move(...) and hover(...) are currently implemented for Linux/X11 input delivery; this adapter does not yet support native pointer-only motion".to_owned(),
-            "dispatch",
-            Some(action_index),
-            Some(label),
-        )),
+        InputAction::PointerMove { x, y } => {
+            let (absolute_x, absolute_y) = relative_point_to_absolute(&request.bounds, *x, *y);
+            let script = macos_pointer_move_jxa_script(absolute_x, absolute_y);
+            run_macos_osascript_jxa_for_input(&script, "dispatch", Some(action_index), Some(label))
+        }
         InputAction::DoubleClick { x, y } => {
             let (absolute_x, absolute_y) = relative_point_to_absolute(&request.bounds, *x, *y);
             let script = macos_double_click_jxa_script(MouseButton::Left, absolute_x, absolute_y);
@@ -2398,7 +2396,8 @@ fn dispatch_macos_action(
         }
         InputAction::ElementClick { .. } | InputAction::Fill { .. } => Err(input_execution_error(
             "unresolved_control_action",
-            "a named control should have been found before reaching the macOS input adapter".to_owned(),
+            "a named control should have been found before reaching the macOS input adapter"
+                .to_owned(),
             "dispatch",
             Some(action_index),
             Some(label),
@@ -2667,7 +2666,7 @@ fn dispatch_windows_action_with_runtime(
         }
         InputAction::PointerMove { .. } => Err(input_execution_error(
             "unsupported_pointer_move_action",
-            "move(...) and hover(...) are currently implemented for Linux/X11 input delivery; this adapter does not yet support native pointer-only motion".to_owned(),
+            "move(...) and hover(...) work on Linux/X11 and macOS; this adapter does not yet support native pointer-only motion".to_owned(),
             "dispatch",
             Some(action_index),
             Some(label),
@@ -3041,6 +3040,22 @@ fn macos_keyboard_jxa_script(key_code: u16, post_down: bool, post_up: bool) -> S
 ",
         post_down_call = if post_down { "post(true);\n    " } else { "" },
         post_up_call = if post_up { "post(false);\n" } else { "" },
+    )
+}
+
+fn macos_pointer_move_jxa_script(x: i32, y: i32) -> String {
+    format!(
+        r"ObjC.import('CoreGraphics');
+(function () {{
+    var point = $.CGPointMake({x}, {y});
+    var event = $.CGEventCreateMouseEvent(null, $.kCGEventMouseMoved, point, $.kCGMouseButtonLeft);
+    if (!event) {{
+        throw new Error('failed to create mouse event');
+    }}
+    $.CGWarpMouseCursorPosition(point);
+    $.CGEventPost($.kCGHIDEventTap, event);
+}}());
+"
     )
 }
 

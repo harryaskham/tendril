@@ -269,7 +269,7 @@ fn dispatch_action(
         }
         InputAction::PointerMove { .. } => Err(input_execution_error(
             "unsupported_pointer_move_action",
-            "move(...) and hover(...) are currently implemented for Linux/X11 input delivery; this Wayland adapter does not yet support native pointer-only motion".to_owned(),
+            "move(...) and hover(...) work on Linux/X11 and macOS; this Wayland adapter does not yet support native pointer-only motion".to_owned(),
             "dispatch",
             Some(action_index),
             Some(label),
