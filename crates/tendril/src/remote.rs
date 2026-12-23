@@ -6,6 +6,7 @@ use serde_json::json;
 
 use crate::cli::{Command as TendrilCommand, McpSubcommand, TendrilCli};
 use crate::error::TendrilError;
+use crate::person::AGENT_ENV;
 
 /// Proxy a parsed Tendril invocation to a remote host over OpenSSH.
 ///
@@ -19,7 +20,8 @@ pub fn dispatch(cli: &TendrilCli, original_args: &[OsString]) -> Result<ExitCode
         .as_deref()
         .ok_or_else(|| TendrilError::validation("remote dispatch requires --remote"))?;
     let remote_args = strip_remote_args(original_args)?;
-    let remote_command = build_remote_shell_command(&remote_args);
+    let agent = std::env::var(AGENT_ENV).ok();
+    let remote_command = build_remote_shell_command(&remote_args, agent.as_deref());
 
     if is_mcp_stdio(cli) {
         return run_streaming_ssh(remote, &remote_command);
@@ -153,7 +155,7 @@ pub(crate) fn strip_remote_args(args: &[OsString]) -> Result<Vec<String>, Tendri
 }
 
 #[allow(clippy::too_many_lines)]
-pub(crate) fn build_remote_shell_command(args: &[String]) -> String {
+pub(crate) fn build_remote_shell_command(args: &[String], agent: Option<&str>) -> String {
     let rendered_args = args
         .iter()
         .map(|argument| quote_posix(argument))
@@ -164,6 +166,11 @@ pub(crate) fn build_remote_shell_command(args: &[String]) -> String {
     } else {
         format!(" {rendered_args}")
     };
+
+    // The person at the other desktop sees who is acting there.
+    let agent = agent.map_or_else(String::new, |agent| {
+        format!("export {AGENT_ENV}={}\n", quote_posix(agent))
+    });
 
     format!(
         r#"set -eu
@@ -266,7 +273,7 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
     ;;
 esac
 
-remote_bin="${{TENDRIL_REMOTE_BIN:-tendril}}"
+{agent}remote_bin="${{TENDRIL_REMOTE_BIN:-tendril}}"
 if ! command -v "$remote_bin" >/dev/null 2>&1; then
   echo "tendril --remote: remote tendril binary '$remote_bin' was not found on PATH; install tendril remotely or set TENDRIL_REMOTE_BIN" >&2
   exit 127
@@ -344,12 +351,19 @@ mod tests {
 
     #[test]
     fn remote_command_bootstraps_desktop_environment_and_quotes_args() {
-        let script = build_remote_shell_command(&[
-            "--window".to_owned(),
-            "window 1".to_owned(),
-            "run".to_owned(),
-            r#"send("hi, there")"#.to_owned(),
-        ]);
+        let script = build_remote_shell_command(
+            &[
+                "--window".to_owned(),
+                "window 1".to_owned(),
+                "run".to_owned(),
+                r#"send("hi, there")"#.to_owned(),
+            ],
+            Some("Birch's helper"),
+        );
+        assert!(
+            script.contains(r#"export TENDRIL_AGENT='Birch'"'"'s helper'"#),
+            "{script}"
+        );
 
         assert!(script.contains("XDG_RUNTIME_DIR"));
         assert!(script.contains("WAYLAND_DISPLAY"));

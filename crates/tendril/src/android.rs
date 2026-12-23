@@ -331,6 +331,7 @@ impl AndroidDevice {
             restore_error: None,
             notes,
             screen: None,
+            waited_for_person_ms: None,
             execution_lock: None,
         })
     }

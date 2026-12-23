@@ -35,6 +35,29 @@ With `--json`, `data.screen` has the same line as `summary`, `changed`, `settled
 
 The screen has settled when it has not changed for 0.6 seconds. A blinking text cursor does not count as a change. The execution lock is held until the last picture is taken. If the screen cannot be read, the run still succeeds and the line says why there is no picture.
 
+## The person at the desktop goes first
+
+A run starts when they have touched no key and no mouse for three seconds. While it acts, a red edge round the window says who is acting and what they are doing. Any key, click, scroll or movement of theirs stops it at once.
+
+```bash
+tendril --window <id> run --agent Birch --doing 'filling in the trail log' 'fill("Trail", "Ridge loop")'
+```
+
+When it had to wait, the answer says how long in `waited_for_person_ms`.
+
+The edge then reads "Birch is filling in the trail log. Any key or the mouse stops it." Without `--agent` it takes the name from `$TENDRIL_AGENT`, which `--remote` takes along, or says "An agent". Without `--doing` it says what kind of input is going on. It never shows what is typed, clicks go through it, and it is not in Tendril's lists, pictures or changes.
+
+Two errors come from this, and neither is a fault:
+
+| Code | Meaning | What to do |
+| --- | --- | --- |
+| `person_busy` | They did not pause in 30 seconds. Nothing was done. | Do something else and try later, or ask them for a turn. Tendril never takes one by itself. |
+| `stopped_by_person` | They touched something during the run. `details.actions_done` says how many actions were finished; the next may be half done. | Look again before going on. |
+
+No modifier key stays down after a stop, focus goes back to where they were, and the pointer stays where they put it.
+
+This works on macOS and on Linux with X11. On Wayland, Windows and Android a run does not wait, shows no edge and cannot be stopped this way. The times and the edge are in the [configuration](../reference/configuration.md#person); `pause_ms: 0` turns waiting and stopping off, for a desktop nobody sits at.
+
 ## Controls by name
 
 ```bash
@@ -143,8 +166,8 @@ The current model covers:
 
 - Use the default `--restore-focus` behavior for quick agent actions on a shared desktop.
 - Use `--no-restore-focus` when a workflow intentionally wants focus to remain on the target, for example before a longer manual/operator handoff.
-- On Linux X11, Tendril records the active window and pointer position before target-scoped input, then restores both after a successful run.
-- On generic Wayland, macOS, and Windows sessions where Tendril cannot yet perform a reliable restore in this adapter path, the command still succeeds but reports `focus_restored: false` and a clear `restore_error`/note explaining the limitation.
+- On Linux X11 and macOS, Tendril records the active window and the pointer before it acts, then restores both. On macOS a menu that the run opened stays open, and focus stays with it.
+- On generic Wayland and Windows sessions where Tendril cannot yet perform a reliable restore in this adapter path, the command still succeeds but reports `focus_restored: false` and a clear `restore_error`/note explaining the limitation.
 
 Agents should still follow the capture-act-verify loop and avoid racing the operator. If a run reports restoration failure, pause and recapture before sending more input.
 

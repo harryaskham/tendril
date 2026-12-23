@@ -28,7 +28,15 @@
         workspaceVersion = workspaceManifest.workspace.package.version;
         repositoryUrl = "https://github.com/harryaskham/tendril";
         craneLib = crane.mkLib pkgs;
-        parentSrc = craneLib.cleanCargoSource ./.;
+        # The Rust sources, and what they include: the edge's font and its macOS script.
+        parentSrc = lib.cleanSourceWith {
+          src = ./.;
+          name = "source";
+          filter = path: type:
+            craneLib.filterCargoSources path type
+            || lib.hasInfix "/crates/tendril/assets" path
+            || lib.hasSuffix ".js" path && lib.hasInfix "/crates/tendril/src/" path;
+        };
         fullParentSrc = lib.cleanSource ./.;
         # A flake's own source leaves out its submodules, so put mcp-cli back.
         # Keep this input and the submodule on the same commit.
@@ -271,6 +279,8 @@
             FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
             DBUS_SESSION_CONFIG = "${pkgs.dbus}/share/dbus-1/session.conf";
             TENDRIL = "${tendril}/bin/tendril";
+            # For the person it pretends to be.
+            X11_LIBS = lib.makeLibraryPath [ pkgs.libx11 pkgs.libxi pkgs.libxtst ];
           } ''
           export HOME="$TMPDIR/home" XDG_RUNTIME_DIR="$TMPDIR/run"
           mkdir -p "$HOME" "$XDG_RUNTIME_DIR"

@@ -1,4 +1,5 @@
 use std::env;
+use std::fmt::Write as _;
 #[cfg(target_os = "linux")]
 use std::sync::mpsc;
 #[cfg(any(target_os = "linux", test))]
@@ -23,13 +24,17 @@ use crate::capture::{current_timestamp, read_and_remove_temp_capture, unique_tem
 use crate::discovery;
 use crate::error::TendrilError;
 use crate::input::{relative_point_to_absolute, reliability_delay};
+use crate::mac_edge::{MacEdge, MacTouches};
 use crate::model::{
     Bounds, ElementListInput, ElementListOutput, FocusSnapshot, InputAction, ModifierKey,
     MouseButton, ScaleFactor,
 };
+use crate::person::{Edge, EdgeRequest, Touches};
 use crate::wayland_input;
 #[cfg(target_os = "linux")]
 use crate::x11;
+#[cfg(target_os = "linux")]
+use crate::x11_edge::{X11Edge, X11Touches};
 
 const CAPTURE_FIXTURE_ENV: &str = "TENDRIL_CAPTURE_FIXTURE_JSON";
 const INPUT_FIXTURE_ENV: &str = "TENDRIL_INPUT_FIXTURE_JSON";
@@ -543,8 +548,6 @@ pub struct InputRequest {
     /// Restore the previously focused window/application after dispatching
     /// input when the platform adapter can observe and restore focus.
     pub restore_focus: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<InputAction>,
 }
@@ -638,7 +641,11 @@ fn load_capture_fixture(
 }
 
 fn default_input_action_count(request: &InputRequest) -> usize {
-    request.actions.len() + usize::from(request.text.is_some())
+    request.actions.len()
+}
+
+fn input_is_faked() -> bool {
+    env::var_os(INPUT_FIXTURE_ENV).is_some()
 }
 
 fn load_input_fixture(
@@ -707,6 +714,9 @@ pub trait Steps {
     /// The actions to send for `action`, which may name a control that has to be found first. An
     /// error stops the run before it.
     fn ready(&self, index: usize, action: &InputAction) -> Result<Vec<InputAction>, TendrilError>;
+
+    /// Whether to go on. Asked again and again while an action takes time.
+    fn check(&self, index: usize) -> Result<(), TendrilError>;
 }
 
 /// Sends every action as it is.
@@ -717,6 +727,10 @@ pub(crate) struct AsGiven;
 impl Steps for AsGiven {
     fn ready(&self, _: usize, action: &InputAction) -> Result<Vec<InputAction>, TendrilError> {
         Ok(vec![action.clone()])
+    }
+
+    fn check(&self, _: usize) -> Result<(), TendrilError> {
+        Ok(())
     }
 }
 
@@ -734,6 +748,16 @@ pub trait PlatformAdapter:
     /// override this.
     fn cameras(&self) -> Vec<crate::model::CameraDescriptor> {
         Vec::new()
+    }
+
+    /// The person's keys and mouse, when they can be told from Tendril's own.
+    fn touches(&self) -> Option<Box<dyn Touches>> {
+        None
+    }
+
+    /// Put a red edge round the target, with a label, for the person to see.
+    fn edge(&self, _request: &EdgeRequest<'_>, _label: &str) -> Option<Box<dyn Edge>> {
+        None
     }
 
     fn list_elements(&self, input: &ElementListInput) -> Result<ElementListOutput, TendrilError> {
@@ -1299,6 +1323,20 @@ impl PlatformAdapter for MacOsAdapter {
         AdapterInfo::from_context(&self.context)
     }
 
+    fn touches(&self) -> Option<Box<dyn Touches>> {
+        if input_is_faked() {
+            return None;
+        }
+        MacTouches::start().map(|touches| Box::new(touches) as Box<dyn Touches>)
+    }
+
+    fn edge(&self, request: &EdgeRequest<'_>, label: &str) -> Option<Box<dyn Edge>> {
+        if input_is_faked() {
+            return None;
+        }
+        MacEdge::show(request, label).map(|edge| Box::new(edge) as Box<dyn Edge>)
+    }
+
     fn cameras(&self) -> Vec<crate::model::CameraDescriptor> {
         crate::camera::enumerate_cameras()
     }
@@ -1524,6 +1562,24 @@ impl PermissionAdapter for LinuxAdapter {
 impl PlatformAdapter for LinuxAdapter {
     fn info(&self) -> AdapterInfo {
         AdapterInfo::from_context(&self.context)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn touches(&self) -> Option<Box<dyn Touches>> {
+        if self.context.session != DesktopSession::X11 || input_is_faked() {
+            return None;
+        }
+        X11Touches::connect(self.context.x11_display.as_deref())
+            .map(|touches| Box::new(touches) as Box<dyn Touches>)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn edge(&self, request: &EdgeRequest<'_>, label: &str) -> Option<Box<dyn Edge>> {
+        if self.context.session != DesktopSession::X11 || input_is_faked() {
+            return None;
+        }
+        X11Edge::show(self.context.x11_display.as_deref(), request, label)
+            .map(|edge| Box::new(edge) as Box<dyn Edge>)
     }
 
     fn cameras(&self) -> Vec<crate::model::CameraDescriptor> {
@@ -2238,29 +2294,17 @@ fn execute_macos_input(
     request: &InputRequest,
     steps: &dyn Steps,
 ) -> Result<InputOutcome, TendrilError> {
-    let keyboard_input = request.text.is_some() || request.actions.iter().any(action_is_keyboard);
+    let keyboard_input = request.actions.iter().any(action_is_keyboard);
     let mut focus_required = keyboard_input || matches!(request.target, CaptureTargetKind::Window);
     let mut focus_transferred = false;
     let mut notes = Vec::new();
-    let restore_error = if request.restore_focus {
-        let message =
-            "macOS focus restoration is not yet implemented by the Tendril adapter".to_owned();
-        notes.push(format!(
-            "Focus restoration requested but skipped: {message}."
-        ));
-        Some(message)
-    } else {
-        notes.push(
-            "Focus restoration disabled for this run; focus may remain on the target.".to_owned(),
-        );
-        None
-    };
+    let before = macos_desk_before(request.restore_focus, steps, &mut notes)?;
 
     if matches!(request.target, CaptureTargetKind::Window) {
         if let Some(process_id) = request.process_id {
             let window_id = request.target_id.parse::<u64>().ok();
             let script = macos_focus_window_jxa_script(process_id, window_id, &request.bounds);
-            run_macos_osascript_jxa_for_input(&script, "focus", None, None)?;
+            run_macos_osascript_jxa_for_input(&script, "focus", None, None, steps)?;
             focus_transferred = true;
             notes.push(
                 "Raised the target macOS window via the Accessibility API (AXRaise) and activated its application before dispatching input."
@@ -2269,7 +2313,7 @@ fn execute_macos_input(
             std::thread::sleep(reliability_delay());
         } else if let Some(app_name) = &request.app_name {
             let script = macos_focus_app_jxa_script(app_name);
-            run_macos_osascript_jxa_for_input(&script, "focus", None, None)?;
+            run_macos_osascript_jxa_for_input(&script, "focus", None, None, steps)?;
             focus_transferred = true;
             notes.push(
                 "Activated the target macOS application by name before dispatching input."
@@ -2289,71 +2333,246 @@ fn execute_macos_input(
         );
     }
 
-    if let Some(text) = &request.text {
-        let script = macos_text_jxa_script(text);
-        run_macos_osascript_jxa_for_input(&script, "dispatch", Some(0), Some("text"))?;
-        return Ok(InputOutcome {
-            action_count: 1,
-            focus_required,
-            focus_transferred,
-            focused_target: if focus_transferred {
-                Some(request.target_id.clone())
-            } else {
-                None
-            },
-            previous_focus: None,
-            focus_restored: false,
-            pointer_restored: false,
-            restore_error: restore_error.clone(),
-            notes,
-        });
-    }
-
-    for (action_index, action) in request.actions.iter().enumerate() {
-        for action in &steps.ready(action_index, action)? {
-            let label = action_label(action);
-            dispatch_macos_action(request, action, action_index, &label)?;
-            if !matches!(action, InputAction::Wait { .. }) {
-                std::thread::sleep(reliability_delay());
-            }
+    let mut held = Vec::new();
+    let dispatched = dispatch_macos_actions(request, steps, &mut held);
+    let stopped = dispatched
+        .as_ref()
+        .is_err_and(|error| error.code() == "stopped_by_person");
+    if dispatched.is_err() {
+        // Leave no key down.
+        for modifier in held {
+            let script = macos_posting(&macos_modifier_jxa_script(modifier, false)?, &[], None);
+            let _ = run_macos_osascript_jxa_for_input(&script, "release", None, None, &Going);
         }
     }
+    let mut restored = None;
+    if let Some(before) = &before {
+        if !stopped && request.process_id.is_some_and(macos_menu_is_open) {
+            notes.push(
+                "The target has a menu open, so the focus stays with it. The next run gives it back."
+                    .to_owned(),
+            );
+        } else {
+            restored = Some(before.restore(focus_transferred, !stopped));
+        }
+    }
+    dispatched?;
 
     if !keyboard_input && matches!(request.target, CaptureTargetKind::Display) {
         focus_required = false;
     }
 
+    let is_back = matches!(restored, Some(Ok(())));
+    let restore_error = match restored {
+        Some(Err(error)) => {
+            notes.push(format!("Focus restoration after input failed: {error}."));
+            Some(error.to_string())
+        }
+        _ => None,
+    };
     Ok(InputOutcome {
         action_count: request.actions.len(),
         focus_required,
         focus_transferred,
-        focused_target: if focus_transferred {
-            Some(request.target_id.clone())
-        } else {
-            None
-        },
-        previous_focus: None,
-        focus_restored: false,
-        pointer_restored: false,
+        focused_target: focus_transferred.then(|| request.target_id.clone()),
+        previous_focus: before.as_ref().map(MacDesk::snapshot),
+        focus_restored: is_back,
+        pointer_restored: is_back,
         restore_error,
         notes,
     })
 }
+
+fn dispatch_macos_actions(
+    request: &InputRequest,
+    steps: &dyn Steps,
+    held: &mut Vec<ModifierKey>,
+) -> Result<(), TendrilError> {
+    for (action_index, action) in request.actions.iter().enumerate() {
+        for action in &steps.ready(action_index, action)? {
+            steps.check(action_index)?;
+            match action {
+                InputAction::Hold { modifier } => held.push(*modifier),
+                InputAction::Release { modifier } => held.retain(|held| held != modifier),
+                _ => {}
+            }
+            let label = action_label(action);
+            dispatch_macos_action(request, action, action_index, &label, held, steps)?;
+            std::thread::sleep(reliability_delay());
+        }
+    }
+    Ok(())
+}
+
+/// Goes on whatever happens, to clean up.
+struct Going;
+
+impl Steps for Going {
+    fn ready(&self, _: usize, action: &InputAction) -> Result<Vec<InputAction>, TendrilError> {
+        Ok(vec![action.clone()])
+    }
+
+    fn check(&self, _: usize) -> Result<(), TendrilError> {
+        Ok(())
+    }
+}
+
+/// Where the person was before a run: their program, its window, and the pointer.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct MacDesk {
+    pid: u32,
+    name: Option<String>,
+    window: Option<u64>,
+    x: i32,
+    y: i32,
+}
+
+impl MacDesk {
+    /// The window's number is enough to find it.
+    fn nowhere(&self) -> Bounds {
+        Bounds {
+            x: self.x,
+            y: self.y,
+            width: 0,
+            height: 0,
+        }
+    }
+
+    fn snapshot(&self) -> FocusSnapshot {
+        FocusSnapshot {
+            id: self
+                .window
+                .map_or_else(|| format!("pid:{}", self.pid), |window| window.to_string()),
+            kind: if self.window.is_some() {
+                "window"
+            } else {
+                "application"
+            }
+            .to_owned(),
+            name: self.name.clone(),
+        }
+    }
+
+    fn restore(&self, focus_moved: bool, pointer_too: bool) -> Result<(), TendrilError> {
+        let mut script = match (focus_moved, self.window) {
+            (false, _) => String::new(),
+            (true, Some(window)) => {
+                macos_focus_window_jxa_script(self.pid, Some(window), &self.nowhere())
+            }
+            (true, None) => macos_focus_pid_jxa_script(self.pid),
+        };
+        if pointer_too {
+            let _ = write!(
+                script,
+                "ObjC.import('CoreGraphics');\n$.CGWarpMouseCursorPosition($.CGPointMake({}, {}));\n",
+                self.x, self.y
+            );
+        }
+        if script.is_empty() {
+            return Ok(());
+        }
+        run_macos_osascript_jxa_for_input(&script, "restore", None, None, &Going).map(|_| ())
+    }
+}
+
+/// Whether the program has a menu open. It would close if another program came to the front.
+fn macos_menu_is_open(process_id: u32) -> bool {
+    let script = format!(
+        r"ObjC.import('CoreGraphics');
+(function () {{
+    var windows = ObjC.deepUnwrap(ObjC.castRefToObject(
+        $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0))) || [];
+    var popUpMenuLevel = 101;
+    return windows.some(function (window) {{
+        return window.kCGWindowOwnerPID === {process_id} && window.kCGWindowLayer === popUpMenuLevel;
+    }});
+}}());
+"
+    );
+    run_macos_osascript_jxa_for_input(&script, "restore", None, None, &Going)
+        .is_ok_and(|answer| answer.trim() == "true")
+}
+
+fn macos_desk_before(
+    wanted: bool,
+    steps: &dyn Steps,
+    notes: &mut Vec<String>,
+) -> Result<Option<MacDesk>, TendrilError> {
+    if !wanted {
+        notes.push(
+            "Focus restoration disabled for this run; focus may remain on the target.".to_owned(),
+        );
+        return Ok(None);
+    }
+    let answer =
+        run_macos_osascript_jxa_for_input(MACOS_DESK_JXA_SCRIPT, "focus", None, None, steps);
+    match answer {
+        Ok(answer) => {
+            let desk = serde_json::from_str(answer.trim()).ok();
+            if desk.is_none() {
+                notes.push("macOS did not say which window had the focus before.".to_owned());
+            }
+            Ok(desk)
+        }
+        Err(error) if error.code() == "stopped_by_person" => Err(error),
+        Err(error) => {
+            notes.push(format!(
+                "Focus restoration requested but the focus could not be read: {error}."
+            ));
+            Ok(None)
+        }
+    }
+}
+
+const MACOS_DESK_JXA_SCRIPT: &str = r"ObjC.import('AppKit');
+ObjC.import('ApplicationServices');
+(function () {
+    var app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+    var pointer = $.CGEventGetLocation($.CGEventCreate(null));
+    var desk = {
+        pid: app.processIdentifier,
+        name: ObjC.unwrap(app.localizedName),
+        x: Math.round(pointer.x),
+        y: Math.round(pointer.y)
+    };
+    try {
+        ObjC.bindFunction('_AXUIElementGetWindow', ['int', ['id', 'pointer']]);
+        var focused = Ref();
+        var program = $.AXUIElementCreateApplication(desk.pid);
+        if ($.AXUIElementCopyAttributeValue(program, $('AXFocusedWindow'), focused) === 0) {
+            var id = Ref('uint32', 0);
+            if ($._AXUIElementGetWindow(ObjC.castRefToObject(focused[0]), id) === 0) desk.window = id[0];
+        }
+    } catch (error) {
+        // The program is enough.
+    }
+    return JSON.stringify(desk);
+}());
+";
 
 fn dispatch_macos_action(
     request: &InputRequest,
     action: &InputAction,
     action_index: usize,
     label: &str,
+    held: &[ModifierKey],
+    steps: &dyn Steps,
 ) -> Result<(), TendrilError> {
     let run = |script: &str| {
-        run_macos_osascript_jxa_for_input(script, "dispatch", Some(action_index), Some(label))
+        run_macos_osascript_jxa_for_input(
+            script,
+            "dispatch",
+            Some(action_index),
+            Some(label),
+            steps,
+        )
+        .map(|_| ())
     };
-    let post = |script: &str| run(&macos_delivered(script));
+    let post = |script: &str| run(&macos_posting(script, held, None));
     match action {
         InputAction::KeyTap { key } => {
             let script = macos_key_jxa_script(key, Some(true), Some(true))?;
-            post(&script)
+            run(&macos_posting(&script, held, Some(key)))
         }
         InputAction::Hold { modifier } => {
             let script = macos_modifier_jxa_script(*modifier, true)?;
@@ -2526,7 +2745,7 @@ fn execute_windows_input_with_runtime(
     steps: &dyn Steps,
     runtime: &dyn WindowsRuntimeBackend,
 ) -> Result<InputOutcome, TendrilError> {
-    let keyboard_input = request.text.is_some() || request.actions.iter().any(action_is_keyboard);
+    let keyboard_input = request.actions.iter().any(action_is_keyboard);
     let mut focus_required = keyboard_input || matches!(request.target, CaptureTargetKind::Window);
     let mut focus_transferred = false;
     let mut notes = Vec::new();
@@ -2564,27 +2783,9 @@ fn execute_windows_input_with_runtime(
         );
     }
 
-    if let Some(text) = &request.text {
-        run_windows_step(runtime.send_text(text), "dispatch", Some(0), Some("text"))?;
-        return Ok(InputOutcome {
-            action_count: 1,
-            focus_required,
-            focus_transferred,
-            focused_target: if focus_transferred {
-                Some(request.target_id.clone())
-            } else {
-                None
-            },
-            previous_focus: None,
-            focus_restored: false,
-            pointer_restored: false,
-            restore_error: restore_error.clone(),
-            notes,
-        });
-    }
-
     for (action_index, action) in request.actions.iter().enumerate() {
         for action in &steps.ready(action_index, action)? {
+            steps.check(action_index)?;
             let label = action_label(action);
             dispatch_windows_action_with_runtime(runtime, request, action, action_index, &label)?;
             if !matches!(action, InputAction::Wait { .. }) {
@@ -2803,7 +3004,6 @@ fn javascript_string_literal(value: &str) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| String::from("\"\""))
 }
 
-#[cfg(test)]
 fn macos_focus_pid_jxa_script(process_id: u32) -> String {
     format!(
         r"ObjC.import('AppKit');
@@ -2913,6 +3113,7 @@ ObjC.import('ApplicationServices');
                 if (matched === null) matched = nearest;
                 if (matched !== null) {{
                     $.AXUIElementPerformAction(matched, $('AXRaise'));
+                    $.AXUIElementSetAttributeValue(matched, $('AXMain'), $.kCFBooleanTrue);
                 }}
             }}
         }}
@@ -2924,6 +3125,23 @@ ObjC.import('ApplicationServices');
 
     if (!app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps)) {{
         throw new Error('target process could not be activated');
+    }}
+
+    // Getting the keyboard takes a moment. Until then a shortcut such as Cmd+A goes to the window
+    // that had it, or nowhere.
+    function hasKeyboard(waited) {{
+        if (!app.active) return false;
+        if (!matched || targetWindowId < 0) return true;
+        var focused = Ref();
+        if ($.AXUIElementCopyAttributeValue(axApp, $('AXFocusedWindow'), focused) !== 0) {{
+            return waited > 10;
+        }}
+        var number = Ref('uint32', 0);
+        $._AXUIElementGetWindow(ObjC.castRefToObject(focused[0]), number);
+        return number[0] === targetWindowId;
+    }}
+    for (var waited = 0; waited < 50 && !hasKeyboard(waited); waited += 1) {{
+        $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.02));
     }}
 }}());
 "
@@ -2954,15 +3172,25 @@ fn macos_text_jxa_script(text: &str) -> String {
     // dialog and System Events is genuinely wedged, the timeout still
     // fires and we surface a distinct `input_command_timeout` error so
     // callers can distinguish it from a denied permission.
+    //
+    // Each piece is a keystroke of its own, so that stopping the script stops the typing. Without
+    // the pause between them, thousands of characters are gone before anyone can stop them.
     let timeout = macos_input_applescript_timeout_secs();
-    let text = applescript_string_literal(text);
+    let mut pieces = String::new();
+    for piece in text.chars().collect::<Vec<_>>().chunks(MACOS_TEXT_PIECE) {
+        let piece = applescript_string_literal(&piece.iter().collect::<String>());
+        if !pieces.is_empty() {
+            pieces.push_str("        delay 0.01\n");
+        }
+        let _ = writeln!(pieces, "        keystroke {piece}");
+    }
     format!(
-        r#"with timeout of {timeout} seconds
-    tell application "System Events" to keystroke {text}
-end timeout
-"#
+        "with timeout of {timeout} seconds\n    tell application \"System Events\"\n{pieces}    end tell\nend timeout\n"
     )
 }
+
+/// The most characters macOS types before a run can stop.
+const MACOS_TEXT_PIECE: usize = 12;
 
 /// `AppleEvent` timeout (in seconds) applied to System Events keystroke
 /// dispatch. Long enough to absorb a pending TCC consent prompt without
@@ -3005,12 +3233,42 @@ impl OsaLanguage {
     }
 }
 
-/// Keeps a script that posts events alive until they have left it.
+/// What a script that posts events needs round it.
 ///
-/// `CGEventPost` returns before the window server has the event, and one still on its way is lost
-/// when its process ends. On GitHub's Macs that was 6 of 314 Cmd+A, and none of 314 with this.
-fn macos_delivered(script: &str) -> String {
-    format!("ObjC.import('Foundation');\n{script}\n$.NSThread.sleepForTimeInterval(0.05);\n")
+/// `sign` says on an event that Tendril sent it, and which modifiers go with it. Left alone, an
+/// event takes those the keyboard last had: after the person's F13, Cmd+A came with Fn and selected
+/// nothing.
+///
+/// The script then stays until its events have left. `CGEventPost` returns before the window server
+/// has the event, and one still on its way is lost when its process ends. On GitHub's Macs that was
+/// 6 of 314 Cmd+A, and none of 314 with this.
+fn macos_posting(script: &str, held: &[ModifierKey], key: Option<&str>) -> String {
+    let modifiers = held.iter().fold(0_u64, |flags, modifier| {
+        flags
+            | match modifier {
+                ModifierKey::Shift => 0x2_0000,
+                ModifierKey::Ctrl => 0x4_0000,
+                ModifierKey::Alt => 0x8_0000,
+                ModifierKey::Meta => 0x10_0000,
+            }
+    });
+    // A real arrow key comes with these: keypad and Fn.
+    let of_the_key = match key.map(str::to_ascii_lowercase).as_deref() {
+        Some("left" | "right" | "up" | "down") => 0xA0_0000,
+        _ => 0,
+    };
+    format!(
+        r"ObjC.import('Foundation');
+function sign(event) {{
+    $.CGEventSetIntegerValueField(event, $.kCGEventSourceUserData, {});
+    $.CGEventSetFlags(event, {});
+}}
+{script}
+$.NSThread.sleepForTimeInterval(0.05);
+",
+        tendril_mac::OURS,
+        modifiers | of_the_key
+    )
 }
 
 fn macos_modifier_jxa_script(modifier: ModifierKey, down: bool) -> Result<String, TendrilError> {
@@ -3045,6 +3303,7 @@ fn macos_keyboard_jxa_script(key_code: u16, post_down: bool, post_up: bool) -> S
         if (!event) {{
             throw new Error('failed to create keyboard event');
         }}
+        sign(event);
         $.CGEventPost($.kCGHIDEventTap, event);
     }}
     {post_down_call}{post_up_call}
@@ -3065,6 +3324,7 @@ fn macos_pointer_move_jxa_script(x: i32, y: i32) -> String {
         throw new Error('failed to create mouse event');
     }}
     $.CGWarpMouseCursorPosition(point);
+    sign(event);
     $.CGEventPost($.kCGHIDEventTap, event);
 }}());
 "
@@ -3109,6 +3369,7 @@ fn macos_mouse_jxa_script(
         if (!event) {{
             throw new Error('failed to create mouse event');
         }}
+        sign(event);
         $.CGEventPost($.kCGHIDEventTap, event);
     }}
     $.CGWarpMouseCursorPosition(point({x}, {y}));
@@ -3131,6 +3392,7 @@ fn macos_mouse_jxa_script(
         if (!event) {{
             throw new Error('failed to create mouse event');
         }}
+        sign(event);
         $.CGEventPost($.kCGHIDEventTap, event);
     }}
     $.CGWarpMouseCursorPosition(point({x}, {y}));
@@ -3171,7 +3433,8 @@ fn macos_scroll_jxa_script(x: i32, y: i32, dy: i32) -> String {
         throw new Error('failed to create scroll wheel event');
     }}
     $.CGEventSetLocation(event, point({x}, {y}));
-    $.CGEventPost($.kCGHIDEventTap, event);
+    sign(event);
+        $.CGEventPost($.kCGHIDEventTap, event);
 }}());
 "
     )
@@ -3203,6 +3466,7 @@ fn macos_double_click_jxa_script(button: MouseButton, x: i32, y: i32) -> String 
         }}
         // CGEventField index 1 == kCGMouseEventClickState.
         $.CGEventSetIntegerValueField(event, 1, clickState);
+        sign(event);
         $.CGEventPost($.kCGHIDEventTap, event);
     }}
     $.CGWarpMouseCursorPosition(point({x}, {y}));
@@ -3221,7 +3485,8 @@ fn run_macos_osascript_jxa_for_input(
     stage: &'static str,
     action_index: Option<usize>,
     action: Option<&str>,
-) -> Result<(), TendrilError> {
+    steps: &dyn Steps,
+) -> Result<String, TendrilError> {
     // The vast majority of input scripts are JXA (CoreGraphics calls
     // through ObjC bridges); the text-dispatch script is AppleScript
     // because it needs `with timeout of`. We sniff a leading marker
@@ -3231,31 +3496,46 @@ fn run_macos_osascript_jxa_for_input(
     } else {
         OsaLanguage::JavaScript
     };
-    run_macos_osascript_for_input(language, script, stage, action_index, action)
+    run_macos_osascript_for_input(language, script, stage, action_index, action, steps)
 }
 
+/// Run a script and give back what it printed. A person who touches a key stops it.
 fn run_macos_osascript_for_input(
     language: OsaLanguage,
     script: &str,
     stage: &'static str,
     action_index: Option<usize>,
     action: Option<&str>,
-) -> Result<(), TendrilError> {
-    let output = std::process::Command::new("osascript")
+    steps: &dyn Steps,
+) -> Result<String, TendrilError> {
+    let spawn_failed = |error: std::io::Error| {
+        input_execution_error(
+            "input_spawn_failed",
+            format!("failed to spawn osascript: {error}"),
+            stage,
+            action_index,
+            action,
+        )
+    };
+    let mut running = std::process::Command::new("osascript")
         .args(["-l", language.as_flag(), "-e", script])
-        .output()
-        .map_err(|error| {
-            input_execution_error(
-                "input_spawn_failed",
-                format!("failed to spawn osascript: {error}"),
-                stage,
-                action_index,
-                action,
-            )
-        })?;
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(spawn_failed)?;
+    while running.try_wait().map_err(spawn_failed)?.is_none() {
+        if let Err(stopped) = steps.check(action_index.unwrap_or(0)) {
+            let _ = running.kill();
+            let _ = running.wait();
+            return Err(stopped);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let output = running.wait_with_output().map_err(spawn_failed)?;
 
     if output.status.success() {
-        return Ok(());
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
 
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
@@ -3493,10 +3773,10 @@ mod tests {
         WaylandCaptureBackendError, WindowsAdapter, WindowsRuntimeBackend,
         capture_wayland_target_with_grim, crop_wayland_portal_capture_to_target,
         detect_linux_session, execute_windows_input_with_runtime, is_macos_input_permission_error,
-        javascript_string_literal, macos_accessibility_prompt_jxa, macos_delivered,
-        macos_double_click_jxa_script, macos_focus_pid_jxa_script, macos_focus_window_jxa_script,
-        macos_permission_persistence_note, macos_permission_request_plans, macos_scroll_jxa_script,
-        macos_settings_pane_url, macos_text_jxa_script, probe_to_state,
+        javascript_string_literal, macos_accessibility_prompt_jxa, macos_double_click_jxa_script,
+        macos_focus_pid_jxa_script, macos_focus_window_jxa_script,
+        macos_permission_persistence_note, macos_permission_request_plans, macos_posting,
+        macos_scroll_jxa_script, macos_settings_pane_url, macos_text_jxa_script, probe_to_state,
         wayland_capture_program_on_path, wayland_portal_attempt_timeout, wayland_workspace_origin,
         windows_key_is_supported,
     };
@@ -3791,7 +4071,6 @@ mod tests {
             app_name: Some("Notepad".to_owned()),
             process_id: Some(42),
             restore_focus: true,
-            text: None,
             actions: vec![
                 InputAction::Hold {
                     modifier: ModifierKey::Ctrl,
@@ -3862,8 +4141,9 @@ mod tests {
             app_name: None,
             process_id: None,
             restore_focus: true,
-            text: Some("hello".to_owned()),
-            actions: Vec::new(),
+            actions: vec![InputAction::Send {
+                text: "hello".to_owned(),
+            }],
         };
 
         let outcome = execute_windows_input_with_runtime(
@@ -3957,8 +4237,19 @@ mod tests {
     }
 
     #[test]
+    fn macos_events_carry_the_modifiers_tendril_holds_and_no_others() {
+        let plain = macos_posting("post();", &[], Some("a"));
+        assert!(plain.contains("$.CGEventSetFlags(event, 0);"), "{plain}");
+        let held = [ModifierKey::Meta, ModifierKey::Shift];
+        let chord = macos_posting("post();", &held, Some("a"));
+        assert!(chord.contains("$.CGEventSetFlags(event, 1179648);"));
+        let arrow = macos_posting("post();", &[], Some("Left"));
+        assert!(arrow.contains("$.CGEventSetFlags(event, 10485760);"));
+    }
+
+    #[test]
     fn macos_event_scripts_stay_until_their_events_have_left() {
-        let script = macos_delivered(&macos_scroll_jxa_script(120, 240, 7));
+        let script = macos_posting(&macos_scroll_jxa_script(120, 240, 7), &[], None);
         let posted = script.find("$.CGEventPost(").expect("posts an event");
         let stays = script.find("sleepForTimeInterval").expect("stays");
         assert!(posted < stays, "{script}");
@@ -4023,6 +4314,10 @@ mod tests {
         );
         assert!(script.contains("end timeout"));
         assert!(script.contains("keystroke \"hello\""));
+        assert!(!script.contains("delay"), "a short text needs no pause");
+        let long = macos_text_jxa_script(&"birch and larch ".repeat(3));
+        assert_eq!(long.matches("keystroke").count(), 4);
+        assert_eq!(long.matches("delay 0.01").count(), 3);
         // The runner sniffs the leading marker to choose AppleScript
         // over JXA; document that contract here.
         assert_eq!(super::OsaLanguage::AppleScript.as_flag(), "AppleScript");

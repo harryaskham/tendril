@@ -1108,6 +1108,7 @@ const fn target_kind_rank(kind: CaptureTargetKind) -> u8 {
 pub(crate) fn is_filtered_system_window(app_name: Option<&str>, title: Option<&str>) -> bool {
     const FILTERED_APP_PREFIXES: &[&str] = &[
         "xdg-desktop-portal",
+        "tendril-edge",
         "org.freedesktop.impl.portal",
         "org.freedesktop.portal",
     ];

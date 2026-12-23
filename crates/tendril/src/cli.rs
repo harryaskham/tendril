@@ -221,6 +221,18 @@ pub struct RunCommand {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settle_ms: Option<u64>,
 
+    /// Who is acting, such as your session's name. The person at the desktop sees it on a red
+    /// edge round the window. Default: `$TENDRIL_AGENT`.
+    #[arg(long)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+
+    /// What you are doing, in a few words that follow "is": `filling in the trail log`. It stands
+    /// beside your name.
+    #[arg(long)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<String>,
+
     /// Act without looking: no waiting, no picture and no list of changes.
     #[arg(long = "no-picture")]
     #[serde(default)]
@@ -271,6 +283,8 @@ impl Default for RunCommand {
             lock_stale_ms: None,
             lock_path: None,
             settle_ms: None,
+            agent: None,
+            doing: None,
             no_picture: false,
             max_width: None,
             max_height: None,

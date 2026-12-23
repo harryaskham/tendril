@@ -7,6 +7,15 @@ Tendril follows [Semantic Versioning](https://semver.org/). Release notes are cu
 
 ## [Unreleased]
 
+### Added
+- The person at the desktop goes first, on macOS and X11. A run waits until they have touched no key and no mouse for three seconds, and gives up with `person_busy` after 30. A red edge round the window says who is acting and what they are doing (`--agent`, `--doing`). Any key or mouse movement stops the run with `stopped_by_person`, which says how many actions were done. The `person` settings change the times or turn it off (bd-053b39).
+- On macOS a run gives focus and the pointer back when it ends, as it did on X11.
+- `waited_for_person_ms` in the answer of `run`: how long it waited for the person at the desktop.
+
+### Fixed
+- On macOS a shortcut works after the person pressed a function or arrow key. Cmd+A came with their Fn and selected nothing.
+- On macOS a long text is typed at about a thousand characters a second, so that a person can stop it. It was all there in a second.
+
 ## [0.0.5] - 2026-12-23
 
 ### Removed

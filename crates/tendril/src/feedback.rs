@@ -116,12 +116,27 @@ pub fn report_breakage(
     command: Option<&str>,
     error: &TendrilError,
 ) {
+    if is_an_answer(error.code()) {
+        return;
+    }
     let reporter = Reporter::from_config(&feedback_config(configured));
     let mut event = FeedbackEvent::from_structured_error(FEEDBACK_COMPONENT, error);
     if let Some(command) = command {
         event = event.with_field("command", command);
     }
     let _ = reporter.report(&event);
+}
+
+/// Refusals that are part of working on a desktop, and no fault of Tendril.
+fn is_an_answer(code: &str) -> bool {
+    matches!(
+        code,
+        "person_busy"
+            | "stopped_by_person"
+            | "control_ambiguous"
+            | "control_changed"
+            | "control_not_found"
+    )
 }
 
 #[cfg(test)]

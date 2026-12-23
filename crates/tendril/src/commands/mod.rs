@@ -2,7 +2,7 @@ use std::env;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mcp_cli::{
     JsonEnvelope, JsonError, McpServer, StdioServerConfig, Tool, ToolAnnotations, ToolOutput,
@@ -36,6 +36,7 @@ use crate::model::{
     ElementListOutput, ListInput, ListOutput, RunInput, RunInputPayload, RunOutput, ScreenReport,
     ShellKind, TargetDescriptor, TargetKind, TargetSelector,
 };
+use crate::person::{AGENT_ENV, Desk, Who};
 use crate::platform::{
     AdapterContext, AdapterInfo, CaptureTargetKind, PermissionKind, PermissionRequestOutcome,
     PermissionState, PermissionStatus, PlatformAdapter, PlatformKind, TargetDiscoveryRequest,
@@ -652,24 +653,52 @@ fn dispatch_run_command(
     ))
 }
 
-/// Run with the desktop to itself, from the first picture to the last.
+/// Run with the desktop to itself, from the first picture to the last, once the person at it has
+/// paused.
 fn locked_run(
     input: &RunInput,
     command: &RunCommand,
     config: &TendrilConfig,
     adapter: &dyn PlatformAdapter,
 ) -> Result<RunOutput, TendrilError> {
+    let desk = desk_of(command, config, adapter);
+    let started = Instant::now();
+    let mut waited = desk.wait_for_pause(started)?;
     let lock_request = build_execution_lock_request(command, input, config)?;
     let lock_permit = acquire_execution_lock(&lock_request)?;
+    // They may have come back while another agent had its turn.
+    waited += desk.wait_for_pause(started)?;
     let eyes = AdapterEyes {
         adapter,
         target: &input.target,
         timeout_ms: config.capture.timeout_ms,
     };
-    let mut output = look_after(command, config, &eyes, || execute_run(input, adapter))
-        .map_err(|error| error.with_detail_entry("execution_lock", json!(lock_permit.report())))?;
+    let mut output = look_after(command, config, &eyes, || {
+        execute_run(input, adapter, &desk)
+    })
+    .map_err(|error| error.with_detail_entry("execution_lock", json!(lock_permit.report())))?;
     output.execution_lock = Some(lock_permit.report().clone());
+    output.waited_for_person_ms =
+        (!waited.is_zero()).then(|| u64::try_from(waited.as_millis()).unwrap_or(u64::MAX));
     Ok(output)
+}
+
+fn desk_of(command: &RunCommand, config: &TendrilConfig, adapter: &dyn PlatformAdapter) -> Desk {
+    let person = &config.person;
+    let said = |words: Option<String>| words.filter(|words| !words.trim().is_empty());
+    let mut desk = Desk::empty();
+    if person.pause_ms > 0 {
+        desk.touches = adapter.touches();
+    }
+    desk.pause = Duration::from_millis(person.pause_ms);
+    desk.patience = Duration::from_millis(person.patience_ms);
+    desk.who = Who {
+        agent: said(command.agent.clone()).or_else(|| said(env::var(AGENT_ENV).ok())),
+        doing: said(command.doing.clone()),
+    };
+    desk.shows_edge = person.edge;
+    desk.takes_pictures = !command.no_picture;
+    desk
 }
 
 /// Act, then report what the screen did, unless the caller does not want to know.
@@ -811,7 +840,7 @@ fn build_tool_router() -> ToolRouter<CommandContext> {
     );
     router.add_tool(Tool::new_rich(
         "run",
-        "Type, click or scroll in a window or display. Waits for the screen to settle, then returns the new picture with a red box round each change, or says that nothing changed.",
+        "Type, click or scroll in a window or display. Waits for the screen to settle, then returns the new picture with a red box round each change, or says that nothing changed. The person at the desktop goes first: name yourself in `agent` and say what you are doing in `doing`, which they see round the window. `person_busy` means they are using it; do something else and try later.",
         |context: &CommandContext, request: RunRequest| mcp_run(context, request).map(with_picture),
     ));
     router.add_typed_tool(
@@ -979,6 +1008,8 @@ fn run_arguments(options: &RunCommand) -> Vec<String> {
     let lock_path = options.lock_path.as_ref().map(|path| path.display());
     push_option(&mut arguments, "--lock-path", lock_path.as_ref());
     push_option(&mut arguments, "--settle-ms", options.settle_ms.as_ref());
+    push_option(&mut arguments, "--agent", options.agent.as_ref());
+    push_option(&mut arguments, "--doing", options.doing.as_ref());
     push_option(&mut arguments, "--max-width", options.max_width.as_ref());
     push_option(&mut arguments, "--max-height", options.max_height.as_ref());
     if let Some(input) = &options.input_definition {
@@ -1972,6 +2003,7 @@ mod tests {
     use crate::model::{
         Bounds, CaptureInput, ElementListInput, RunInput, ShellKind, TargetSelector,
     };
+    use crate::person::Desk;
     use crate::platform::{
         AdapterContext, AdapterInfo, CaptureAdapter, CaptureArtifact,
         CaptureRequest as PlatformCaptureRequest, CaptureTargetKind, DesktopSession,
@@ -2156,7 +2188,7 @@ mod tests {
             _steps: &dyn crate::platform::Steps,
         ) -> Result<InputOutcome, crate::error::TendrilError> {
             Ok(InputOutcome {
-                action_count: request.actions.len() + usize::from(request.text.is_some()),
+                action_count: request.actions.len(),
                 focus_required: true,
                 focus_transferred: true,
                 focused_target: Some(request.target_id.clone()),
@@ -2885,6 +2917,7 @@ mod tests {
                 restore_focus: true,
             },
             adapter.as_ref(),
+            &Desk::empty(),
         )
         .expect("run output should build");
         let mut cli_json = expect_json_output(render_command_output(
@@ -3121,6 +3154,7 @@ mod tests {
                 restore_focus: true,
             },
             &adapter,
+            &Desk::empty(),
         )
         .expect_err("run should fail when the Wayland adapter has no helper backend");
 

@@ -15,7 +15,7 @@ use crate::model::{
     Bounds, ElementDescriptor, ElementListInput, InputAction, ModifierKey, MouseButton,
     TargetSelector,
 };
-use crate::platform::{PlatformAdapter, PlatformKind, Steps, TargetDescriptor};
+use crate::platform::{PlatformAdapter, PlatformKind, TargetDescriptor};
 
 /// How long a control may take to appear after the action before it.
 const APPEARS_WITHIN: Duration = Duration::from_secs(2);
@@ -468,8 +468,13 @@ impl<'a> Controls<'a> {
     }
 }
 
-impl Steps for Controls<'_> {
-    fn ready(&self, index: usize, action: &InputAction) -> Result<Vec<InputAction>, TendrilError> {
+impl Controls<'_> {
+    /// The action with its control found on the fresh list, as clicks and keys.
+    pub(crate) fn ready(
+        &self,
+        index: usize,
+        action: &InputAction,
+    ) -> Result<Vec<InputAction>, TendrilError> {
         let Some(wanted) = Wanted::of(action) else {
             if !changes_nothing(action) {
                 self.first_list.take();

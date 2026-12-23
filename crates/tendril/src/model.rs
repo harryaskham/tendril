@@ -586,6 +586,9 @@ pub struct RunOutput {
     /// What the run did to the screen. Absent with `--no-picture`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen: Option<ScreenReport>,
+    /// How long the run waited for the person at the desktop to pause. Absent when it did not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waited_for_person_ms: Option<u64>,
     /// Host-local execution lock/queue metadata for this run invocation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub execution_lock: Option<ExecutionLockReport>,

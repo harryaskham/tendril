@@ -15,7 +15,9 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 
@@ -120,7 +122,7 @@ class Window:
         return (place["x"] - window["x"] + place["width"] // 2, place["y"] - window["y"] + place["height"] // 2)
 
     def run(self, actions: str, *options: str) -> dict:
-        return data("--window", self.id, "run", *options, actions)["screen"]
+        return data("--window", self.id, "run", *options, actions).get("screen", {})
 
     def refused(self, actions: str) -> dict:
         return refusal("--window", self.id, "run", actions)
@@ -216,6 +218,141 @@ def names(form: subprocess.Popen, window: Window) -> None:
     expect("a window under another of its program is brought up and used", trail["value"] == "Birch steps", window.controls())
 
 
+class Person:
+    """Someone at the desktop, who presses a key or moves the mouse for a while."""
+
+    def __init__(self, what: str, seconds: float) -> None:
+        libraries = {"LD_LIBRARY_PATH": os.environ["X11_LIBS"]} if "X11_LIBS" in os.environ else {}
+        self.process = subprocess.Popen(
+            [sys.executable, str(Path(__file__).with_name("person.py")), what, str(seconds)],
+            env={**os.environ, **libraries}, stdout=subprocess.PIPE,
+        )
+        self.process.stdout.readline()  # their first touch
+
+    def __enter__(self) -> Person:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        if self.process.wait(timeout=30):
+            raise SystemExit("the person could not touch anything")
+
+
+def begin(window: Window, actions: str, *options: str) -> subprocess.Popen:
+    return subprocess.Popen(
+        [TENDRIL, "--json", "--window", window.id, "run", *options, actions], stdout=subprocess.PIPE
+    )
+
+
+def answer_of(run: subprocess.Popen) -> dict:
+    return json.loads(run.communicate(timeout=60)[0])
+
+
+def reds(picture: Path, window: Window) -> list[tuple[int, int]]:
+    """Every fourth pixel in and round a window that has the red of the edge."""
+    bounds = next(t for t in data("list")["targets"] if t["id"] == window.id)["bounds"]
+    margin = 40
+    raw = picture.read_bytes()
+    width, height = (int.from_bytes(raw[i:i + 4], "big") for i in (16, 20))
+    size = {2: 3, 6: 4}[raw[25]]
+    at, packed = 8, b""
+    while at < len(raw):
+        length = int.from_bytes(raw[at:at + 4], "big")
+        if raw[at + 4:at + 8] == b"IDAT":
+            packed += raw[at + 8:at + 8 + length]
+        at += length + 12
+    lines, stride = zlib.decompress(packed), width * size
+    above, found = bytearray(stride), []
+    for y in range(height):
+        kind, line = lines[y * (stride + 1)], bytearray(lines[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for x in range(stride if kind else 0):
+            left = line[x - size] if x >= size else 0
+            corner = above[x - size] if x >= size else 0
+            near = min((abs(above[x] - corner), 0, left), (abs(left - corner), 1, above[x]),
+                       (abs(left + above[x] - 2 * corner), 2, corner))[2]
+            line[x] = (line[x] + (0, left, above[x], (left + above[x]) // 2, near)[kind]) & 255
+        if y % 4 == 0:
+            for x in range(0, width, 4):
+                red, green, blue = line[x * size:x * size + 3]
+                close = (-margin < x - bounds["x"] < bounds["width"] + margin) and (-margin < y - bounds["y"] < bounds["height"] + margin)
+                if close and red > 170 and green < 90 and blue < 90:
+                    found.append((x, y))
+        above = line
+    return found
+
+
+def you_first(window: Window) -> None:
+    screen = next(t["id"] for t in data("list")["targets"] if t["kind"] == "display")
+    with Person("key", 2):
+        time.sleep(0.6)
+        waited = data("--window", window.id, "run", 'fill("Trail", "Night walk")').get("waited_for_person_ms", 0)
+    # They touch for about another second, and then it takes three of quiet.
+    expect("a run waits until the person has paused", waited > 3500, waited)
+    trail = window.control("Trail", "text", "textfield")
+    expect("and then does what it was asked", trail["value"] == "Night walk", trail)
+    waits = [
+        data("--window", window.id, "run", *options, f'fill("Distance", "{distance}")').get("waited_for_person_ms", 0)
+        for distance, options in (("1 km", ()), ("2 km", ("--no-picture",)), ("3 km", ()))
+    ]
+    expect("another run's keys are not the person's", waits == [0, 0, 0], waits)
+
+    with tempfile.TemporaryDirectory() as settings:
+        Path(settings, "config.yaml").write_text("person:\n  patience_ms: 700\n")
+        os.environ["TENDRIL_CONFIG_DIR"] = settings
+        with Person("mouse", 4):
+            time.sleep(0.6)  # a touch right after a run could still be the run's own
+            busy = window.refused('fill("Trail", "Barged in")')
+        del os.environ["TENDRIL_CONFIG_DIR"]
+    expect("a run that waited long is told, and does nothing", busy["code"] == "person_busy", busy)
+    print(busy["message"])
+    time.sleep(3)
+
+    long = "The path climbs through birch and then larch to a wide shoulder. " * 160
+    run = begin(window, f'fill("Notes", "{long}")', "--agent", "Birch", "--doing", "filling in the trail log")
+
+    def note() -> str:
+        return next((c.get("value") or "" for c in window.controls() if c["name"] == "Notes" and c["role"] in ("text", "textfield")), "")
+
+    until("the notes are being typed", lambda: note().startswith(long[:12]))
+    listed = data("list")["targets"]
+    data("--display", screen, "capture", *FULL, "-o", str(OUT / "edge.png"))
+    with Person("key", 0):
+        stopped = answer_of(run)
+    expect("a key stops a run", stopped["status"] == "error" and stopped["error"]["code"] == "stopped_by_person", stopped)
+    print(stopped["error"]["message"])
+    typed = note()
+    expect("in the middle of its text", long.startswith(typed) and 0 < len(typed) < len(long), typed)
+    data("--display", screen, "capture", *FULL, "-o", str(OUT / "edge-gone.png"))
+    red, after = reds(OUT / "edge.png", window), reds(OUT / "edge-gone.png", window)
+    expect("a red edge is round the window while it runs", len(red) > 200, len(red))
+    # A Mac's own close button is red.
+    expect("and goes with it", len(after) < 40, after)
+    expect("the edge is not in the list", not any("tendril" in json.dumps(t).lower() for t in listed), listed)
+
+    time.sleep(3)
+    run = begin(window, 'fill("Trail", "Alder loop"), wait(20000), fill("Distance", "99 km")')
+    until("the first field is filled", lambda: window.control("Trail", "text", "textfield").get("value") == "Alder loop")
+    time.sleep(0.5)
+    started = time.monotonic()
+    with Person("mouse", 0.3):
+        stopped = answer_of(run)
+    took = time.monotonic() - started
+    code = stopped.get("error", {}).get("code")
+    expect("the mouse stops a run that is waiting", code == "stopped_by_person" and took < 7, [took, stopped])
+    expect("and it says how far it got", stopped["error"]["details"]["actions_done"] == 1, stopped)
+    time.sleep(3)
+
+    def fields() -> dict:
+        return {c["name"]: c.get("value") for c in window.controls() if c["role"] in ("text", "textfield")}
+
+    expect("nothing after that was done", (fields()["Trail"], fields()["Distance"]) == ("Alder loop", "3 km"), fields())
+    window.run('fill("Notes", "dry"), fill("Distance", "9 km")')
+    expect("the next run works as before", (fields()["Notes"], fields()["Distance"]) == ("dry", "9 km"), fields())
+    whole = data("--display", screen, "run", "move(6,6), wait(300), move(7,7)")["screen"]
+    # A Mac's menu bar has a clock, and a dot while something takes pictures of the screen.
+    in_menu_bar = [c for c in whole["changes"] if c["y"] + c["height"] < 32 and c["width"] < 200]
+    expect("the edge is no change on the screen", whole["changes"] == in_menu_bar, whole)
+
+
 def closing(form: subprocess.Popen, window: Window) -> None:
     closed = window.run('click("Close")')
     expect("a window that closes is reported", closed["summary"].startswith("The window closed."), closed)
@@ -230,6 +367,7 @@ def main() -> None:
         pictures(window)
         mcp_pictures(window)
         names(form, window)
+        you_first(window)
         closing(form, window)
     finally:
         form.kill()

@@ -125,33 +125,27 @@ pub(crate) fn execute_input(
     }
 
     let allow_fallback = capability.wtype && !has_pointer;
-    let action_count = if let Some(text) = &request.text {
-        dispatch_with_fallback(&mut backend, allow_fallback, |backend| {
-            dispatch_text(backend, text, Some(0), Some("text"))
-        })?;
-        1
-    } else {
-        let mut held_modifiers = HashSet::new();
-        for (action_index, action) in request.actions.iter().enumerate() {
-            for action in &steps.ready(action_index, action)? {
-                let label = action_label(action);
-                dispatch_with_fallback(&mut backend, allow_fallback, |backend| {
-                    dispatch_action(
-                        backend,
-                        request,
-                        action,
-                        action_index,
-                        &label,
-                        &mut held_modifiers,
-                    )
-                })?;
-                if !matches!(action, InputAction::Wait { .. }) {
-                    std::thread::sleep(reliability_delay());
-                }
+    let mut held_modifiers = HashSet::new();
+    for (action_index, action) in request.actions.iter().enumerate() {
+        for action in &steps.ready(action_index, action)? {
+            steps.check(action_index)?;
+            let label = action_label(action);
+            dispatch_with_fallback(&mut backend, allow_fallback, |backend| {
+                dispatch_action(
+                    backend,
+                    request,
+                    action,
+                    action_index,
+                    &label,
+                    &mut held_modifiers,
+                )
+            })?;
+            if !matches!(action, InputAction::Wait { .. }) {
+                std::thread::sleep(reliability_delay());
             }
         }
-        request.actions.len()
-    };
+    }
+    let action_count = request.actions.len();
 
     let mut notes = Vec::new();
     notes.push(match backend {
@@ -169,7 +163,7 @@ pub(crate) fn execute_input(
         }
     });
 
-    let keyboard_input = request.text.is_some() || request.actions.iter().any(action_is_keyboard);
+    let keyboard_input = request.actions.iter().any(action_is_keyboard);
     let focus_required = keyboard_input;
 
     // Wayland compositors do not expose a portable "focus this client"
@@ -970,7 +964,6 @@ mod tests {
             app_name: None,
             process_id: None,
             restore_focus: true,
-            text: None,
             actions,
         }
     }

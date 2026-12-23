@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 
@@ -8,6 +8,7 @@ use crate::model::{
     Bounds, CoordinateTransform, InputAction, MAX_SCROLL_TICKS, ModifierKey, MouseButton, RunInput,
     RunInputPayload, RunOutput, TargetSelector,
 };
+use crate::person::{Desk, EdgeRequest, Turn};
 use crate::platform::{
     AdapterInfo, CaptureTargetKind, DesktopSession, InputRequest as PlatformInputRequest,
     PlatformAdapter, PlatformKind, TargetDescriptor as PlatformTargetDescriptor,
@@ -88,6 +89,7 @@ pub(crate) fn relative_point_to_absolute(bounds: &Bounds, x: i32, y: i32) -> (i3
 pub(crate) fn execute_run(
     input: &RunInput,
     adapter: &dyn PlatformAdapter,
+    desk: &Desk,
 ) -> Result<RunOutput, TendrilError> {
     let target = resolve_target(input, adapter)?;
     // Probe adapter-level input support first so platform-specific diagnostics
@@ -99,12 +101,28 @@ pub(crate) fn execute_run(
     ensure_input_supported(&target)?;
 
     let adapter_info = adapter.info();
-    let (text, actions) = normalize_payload(&input.payload);
+    let actions = actions_of(&input.payload);
     validate_actions_for_target(&target, &actions)?;
     reject_unsafe_browser_navigation_chord(&adapter_info, &target, &actions)?;
-
     let controls = Controls::check(adapter, &input.target, &target, &actions)?;
 
+    desk.show_edge(|label| {
+        adapter.edge(
+            &EdgeRequest {
+                target_id: &target.id,
+                kind: target.kind,
+                bounds: &target.bounds,
+            },
+            label,
+        )
+    });
+    let turn = Turn {
+        desk,
+        controls,
+        started: Instant::now(),
+        total: actions.len(),
+        platform: adapter_info.platform,
+    };
     let request = PlatformInputRequest {
         target_id: target.id.clone(),
         target: target.kind,
@@ -113,10 +131,11 @@ pub(crate) fn execute_run(
         app_name: target.app_name.clone(),
         process_id: target.process_id,
         restore_focus: input.restore_focus,
-        text,
         actions,
     };
-    let outcome = adapter.execute_input(&request, &controls)?;
+    let outcome = adapter.execute_input(&request, &turn);
+    desk.input_ended();
+    let outcome = outcome?;
 
     Ok(RunOutput {
         adapter: adapter_info,
@@ -131,6 +150,7 @@ pub(crate) fn execute_run(
         restore_error: outcome.restore_error,
         notes: outcome.notes,
         screen: None,
+        waited_for_person_ms: None,
         execution_lock: None,
     })
 }
@@ -147,8 +167,14 @@ pub(crate) fn render_run_human(output: &RunOutput) -> String {
         .as_ref()
         .map_or_else(String::new, |screen| format!("{}\n", screen.summary));
 
+    let waited = output
+        .waited_for_person_ms
+        .map_or_else(String::new, |waited| {
+            format!("Waited {waited} ms for the person here to pause.\n")
+        });
+
     format!(
-        "{screen}run target: {:?} {}\nplatform: {:?} / {:?}\naction_count: {}\nfocus_required: {}\nfocus_transferred: {}\nfocused_target: {}\nprevious_focus: {}\nfocus_restored: {}\npointer_restored: {}\nrestore_error: {}\nexecution_lock: {}\nnotes: {}\n",
+        "{waited}{screen}run target: {:?} {}\nplatform: {:?} / {:?}\naction_count: {}\nfocus_required: {}\nfocus_transferred: {}\nfocused_target: {}\nprevious_focus: {}\nfocus_restored: {}\npointer_restored: {}\nrestore_error: {}\nexecution_lock: {}\nnotes: {}\n",
         output.target.kind(),
         output.target.id(),
         output.adapter.platform,
@@ -193,13 +219,11 @@ fn render_execution_lock_summary(
     )
 }
 
-fn normalize_payload(payload: &RunInputPayload) -> (Option<String>, Vec<InputAction>) {
+fn actions_of(payload: &RunInputPayload) -> Vec<InputAction> {
     match payload {
-        RunInputPayload::Text { text } => (Some(text.clone()), Vec::new()),
-        RunInputPayload::Dsl { sequence } => {
-            (None, parse_dsl_sequence(sequence).unwrap_or_default())
-        }
-        RunInputPayload::Actions { actions } => (None, actions.clone()),
+        RunInputPayload::Text { text } => vec![InputAction::Send { text: text.clone() }],
+        RunInputPayload::Dsl { sequence } => parse_dsl_sequence(sequence).unwrap_or_default(),
+        RunInputPayload::Actions { actions } => actions.clone(),
     }
 }
 
