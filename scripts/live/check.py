@@ -60,9 +60,9 @@ def expect(what: str, is_so: bool, seen: object = "") -> None:
 class Mcp:
     """One MCP session over stdio, as an agent's client holds it."""
 
-    def __init__(self) -> None:
+    def __init__(self, env: dict | None = None) -> None:
         self.process = subprocess.Popen(
-            [TENDRIL, "mcp", "stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+            [TENDRIL, "mcp", "stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env
         )
         self.next_id = 0
         self.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "check", "version": "1"}})
@@ -187,6 +187,17 @@ def mcp_pictures(window: Window) -> None:
     refused = client.call("run", window=window.id, input_definition='click("Sav")')
     text = refused["content"][0]["text"]
     expect("over MCP, a wrong name gets the right ones", refused["isError"] and '"Save"' in text.replace("\\", ""), text)
+    client.close()
+
+
+def named_x11_screen(window: Window) -> None:
+    """A server that sees a Wayland desktop, asked for an X11 screen by name."""
+    env = {**os.environ, "XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-9"}
+    screen = env.pop("DISPLAY")
+    client = Mcp(env)
+    picture = client.call("capture", window=window.id, x11_display=screen)
+    kinds = [block["type"] for block in picture["content"]]
+    expect("an X11 screen can be named beside a Wayland desktop", kinds == ["text", "image"], picture)
     client.close()
 
 
@@ -393,6 +404,8 @@ def main() -> None:
     try:
         pictures(window)
         mcp_pictures(window)
+        if sys.platform == "linux":
+            named_x11_screen(window)
         names(form, window)
         you_first(window)
         titles(window)

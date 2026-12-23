@@ -114,7 +114,8 @@ impl AdapterContext {
         }
     }
 
-    /// Return a copy of this context with an explicit X11 display override.
+    /// Return a copy of this context with an explicit X11 display override. On Linux it is an X11
+    /// context then, also where a Wayland desktop was found.
     ///
     /// `Some(":99")` connects to that display explicitly; `None` (or an empty
     /// string) falls back to the ambient `$DISPLAY`. Used to thread a per-call
@@ -122,6 +123,9 @@ impl AdapterContext {
     #[must_use]
     pub fn with_x11_display(mut self, display: Option<String>) -> Self {
         self.x11_display = display.filter(|value| !value.is_empty());
+        if self.x11_display.is_some() && self.platform == PlatformKind::Linux {
+            self.session = DesktopSession::X11;
+        }
         self
     }
 
@@ -3726,10 +3730,15 @@ fn detect_linux_session(
     match xdg_session_type.map(str::to_ascii_lowercase).as_deref() {
         Some("x11") => DesktopSession::X11,
         Some("wayland") => DesktopSession::Wayland,
+        // What the environment names goes before what is only there to be found.
         Some(_) | None => {
-            if wayland_display.is_some() || wayland_socket_available(xdg_runtime_dir, path_exists) {
+            if wayland_display.is_some() {
                 DesktopSession::Wayland
-            } else if display.is_some() || x11_socket_available(path_exists) {
+            } else if display.is_some() {
+                DesktopSession::X11
+            } else if wayland_socket_available(xdg_runtime_dir, path_exists) {
+                DesktopSession::Wayland
+            } else if x11_socket_available(path_exists) {
                 DesktopSession::X11
             } else {
                 DesktopSession::Unknown
@@ -3864,6 +3873,32 @@ mod tests {
         );
 
         assert_eq!(detected, DesktopSession::Wayland);
+    }
+
+    #[test]
+    fn a_named_x11_screen_goes_before_a_wayland_socket_that_is_only_there() {
+        let screen = std::ffi::OsStr::new(":77");
+        let runtime = std::ffi::OsStr::new("/run/user/1000");
+        let detect =
+            |wayland| detect_linux_session(None, Some(screen), wayland, Some(runtime), &|_| true);
+
+        assert_eq!(detect(None), DesktopSession::X11);
+        // A Wayland desktop sets both: `DISPLAY` is its Xwayland.
+        assert_eq!(
+            detect(Some(std::ffi::OsStr::new("wayland-0"))),
+            DesktopSession::Wayland
+        );
+    }
+
+    #[test]
+    fn naming_an_x11_screen_leaves_the_wayland_desktop() {
+        let wayland = || AdapterContext::linux(DesktopSession::Wayland);
+        let named = wayland().with_x11_display(Some(":77".to_owned()));
+        assert_eq!(named.session, DesktopSession::X11);
+        let unnamed = wayland().with_x11_display(Some(String::new()));
+        assert_eq!(unnamed.session, DesktopSession::Wayland);
+        let mac = AdapterContext::macos().with_x11_display(Some(":77".to_owned()));
+        assert_eq!(mac.session, DesktopSession::MacOsWindowServer);
     }
 
     #[test]

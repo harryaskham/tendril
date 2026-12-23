@@ -7,6 +7,9 @@ Tendril follows [Semantic Versioning](https://semver.org/). Release notes are cu
 
 ## [Unreleased]
 
+### Fixed
+- An X11 screen that is named is used, on a machine with a Wayland desktop too. With `x11_display`, or with `DISPLAY` set and no `WAYLAND_DISPLAY`, Tendril went to the Wayland desktop there.
+
 ## [0.0.7] - 2026-12-23
 
 ### Added
