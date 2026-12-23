@@ -15,6 +15,7 @@ pub mod logging;
 pub mod model;
 pub mod platform;
 pub mod remote;
+pub(crate) mod screen;
 pub mod update;
 pub(crate) mod wayland_input;
 pub mod wsl;

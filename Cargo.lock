@@ -115,6 +115,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ascii"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d92bec98840b8f03a5ff5413de5293bfcd8bf96467cf5452609f939ec6f5de16"
+
+[[package]]
 name = "ashpd"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -453,6 +459,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "613afe47fcd5fac7ccf1db93babcb082c5994d996f20b8b159f2ad1658eb5724"
 
 [[package]]
+name = "chunked_transfer"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e4de3bc4ea267985becf712dc6d9eed8b04c953b3fcfb339ebc87acd9804901"
+
+[[package]]
 name = "clap"
 version = "4.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -760,9 +772,9 @@ dependencies = [
 [[package]]
 name = "feedback-cli"
 version = "0.1.0"
-source = "git+https://github.com/harryaskham/feedback-cli?branch=main#08cf87f10a62a5fc43b1d3d405205a7dd3f5536e"
+source = "git+https://github.com/harryaskham/feedback-cli?branch=main#fecbfd2f2cf4782e97eb01e731e4b8aca6d00034"
 dependencies = [
- "mcp-cli 0.0.1 (git+https://github.com/harryaskham/mcp-cli?branch=main)",
+ "mcp-cli-core",
  "schemars",
  "serde",
  "serde_json",
@@ -998,6 +1010,12 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "httpdate"
+version = "1.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62d75c6c4b2ce8385bdbe2bd2355b3df6a50f75d42b18d460d05c6e094c025b3"
 
 [[package]]
 name = "icu_collections"
@@ -1274,27 +1292,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "mcp-cli"
+name = "mcp-cli-core"
 version = "0.0.1"
 dependencies = [
  "clap",
+ "getrandom 0.3.4",
  "schemars",
  "serde",
  "serde_json",
  "thiserror",
- "tracing",
-]
-
-[[package]]
-name = "mcp-cli"
-version = "0.0.1"
-source = "git+https://github.com/harryaskham/mcp-cli?branch=main#941015b41aeb71a1af7efafc4d66727a93048696"
-dependencies = [
- "schemars",
- "serde",
- "serde_json",
- "thiserror",
- "tracing",
+ "tiny_http",
 ]
 
 [[package]]
@@ -2184,7 +2191,7 @@ dependencies = [
  "clap",
  "feedback-cli",
  "image",
- "mcp-cli 0.0.1 (git+https://github.com/harryaskham/mcp-cli?branch=main)",
+ "mcp-cli-core",
  "pollster",
  "proptest",
  "schemars",
@@ -2282,6 +2289,18 @@ checksum = "2e70e4c5a0e0a8a4823ad65dfe1a6930e4f4d756dcd9dd7939022b5e8c501215"
 dependencies = [
  "num-conv",
  "time-core",
+]
+
+[[package]]
+name = "tiny_http"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "389915df6413a2e74fb181895f933386023c71110878cd0825588928e64cdc82"
+dependencies = [
+ "ascii",
+ "chunked_transfer",
+ "httpdate",
+ "log",
 ]
 
 [[package]]
@@ -2431,12 +2450,12 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 [[package]]
 name = "updatable-cli"
 version = "0.1.0"
-source = "git+https://github.com/harryaskham/updatable-cli?branch=main#7883e3ee78ec680c2dc2f04deb97e28f0210b942"
+source = "git+https://github.com/harryaskham/updatable-cli?branch=main#74ae4bb9049dde13c6f74d44cf114d9420c9e13f"
 dependencies = [
  "anyhow",
  "flate2",
  "hex",
- "mcp-cli 0.0.1 (git+https://github.com/harryaskham/mcp-cli?branch=main)",
+ "mcp-cli-core",
  "schemars",
  "semver",
  "serde",

@@ -128,6 +128,7 @@ pub(crate) fn execute_run(
         pointer_restored: outcome.pointer_restored,
         restore_error: outcome.restore_error,
         notes: outcome.notes,
+        screen: None,
         execution_lock: None,
     })
 }
@@ -139,8 +140,13 @@ pub(crate) fn render_run_human(output: &RunOutput) -> String {
         output.notes.join(" ")
     };
 
+    let screen = output
+        .screen
+        .as_ref()
+        .map_or_else(String::new, |screen| format!("{}\n", screen.summary));
+
     format!(
-        "run target: {:?} {}\nplatform: {:?} / {:?}\naction_count: {}\nfocus_required: {}\nfocus_transferred: {}\nfocused_target: {}\nprevious_focus: {}\nfocus_restored: {}\npointer_restored: {}\nrestore_error: {}\nexecution_lock: {}\nnotes: {}\n",
+        "{screen}run target: {:?} {}\nplatform: {:?} / {:?}\naction_count: {}\nfocus_required: {}\nfocus_transferred: {}\nfocused_target: {}\nprevious_focus: {}\nfocus_restored: {}\npointer_restored: {}\nrestore_error: {}\nexecution_lock: {}\nnotes: {}\n",
         output.target.kind(),
         output.target.id(),
         output.adapter.platform,

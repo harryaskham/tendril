@@ -7,7 +7,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::{Deserialize, Serialize};
 
-use crate::config::ImageFormat;
+use crate::capture::PictureLimits;
 use crate::error::TendrilError;
 use crate::model::{
     Bounds, CapabilitySet, CaptureOutput, CoordinateTransform, ElementDescriptor,
@@ -15,6 +15,7 @@ use crate::model::{
     RunOutput, ScaleFactor, TargetDescriptor, TargetKind, TargetSelector,
 };
 use crate::platform::{AdapterInfo, DesktopSession, PlatformKind};
+use crate::screen::{Desktop, Eyes, decode};
 
 const ANDROID_XML_PATH: &str = "/sdcard/tendril-window.xml";
 const DEFAULT_SWIPE_MS: u64 = 450;
@@ -53,6 +54,17 @@ pub enum AndroidAppState {
 pub struct AndroidDevice {
     serial: String,
     artifact_dir: PathBuf,
+}
+
+impl Eyes for AndroidDevice {
+    fn look(&self) -> Result<image::RgbaImage, TendrilError> {
+        decode(&self.adb_bytes(["exec-out", "screencap", "-p"])?)
+    }
+
+    /// Android shows one app at a time, so there are no windows to compare.
+    fn desktop(&self) -> Option<Desktop> {
+        None
+    }
 }
 
 impl AndroidDevice {
@@ -213,32 +225,60 @@ impl AndroidDevice {
         })
     }
 
-    pub fn capture_output(&self, compression: u8) -> Result<CaptureOutput, TendrilError> {
+    pub(crate) fn capture_output(
+        &self,
+        limits: &PictureLimits,
+    ) -> Result<CaptureOutput, TendrilError> {
         let bytes = self.adb_bytes(["exec-out", "screencap", "-p"])?;
         let _ = std::fs::write(self.artifact_dir.join("screenshot.png"), &bytes);
         if let Ok(focus) = self.focused_window() {
             let _ = std::fs::write(self.artifact_dir.join("window.txt"), focus);
         }
-        let bounds = self.screen_bounds().unwrap_or(Bounds {
+        // The picture's own size, because `wm size` ignores rotation.
+        let screen = decode(&bytes)?;
+        let bounds = Bounds {
             x: 0,
             y: 0,
-            width: 1,
-            height: 1,
-        });
+            width: screen.width(),
+            height: screen.height(),
+        };
+        // Taps use the pixels of the device's own picture, so it is only made smaller when asked.
+        let picture = crate::capture::process_raw_image(
+            &bytes,
+            limits.max_width,
+            limits.max_height,
+            limits.format,
+            limits.compression,
+        )?;
+        let output_bounds = Bounds {
+            width: picture.width,
+            height: picture.height,
+            ..bounds
+        };
         Ok(CaptureOutput {
             adapter: android_adapter_info(),
             target: TargetSelector::Display {
                 id: android_target_id(&self.serial),
             },
-            original_bounds: bounds.clone(),
-            output_bounds: bounds,
-            source_to_output: CoordinateTransform::identity(),
-            output_to_source: CoordinateTransform::identity(),
-            resized: false,
-            format: ImageFormat::Png,
-            compression,
-            media_type: "image/png".to_owned(),
-            image_base64: BASE64.encode(bytes),
+            source_to_output: CoordinateTransform {
+                x_numerator: output_bounds.width,
+                x_denominator: bounds.width,
+                y_numerator: output_bounds.height,
+                y_denominator: bounds.height,
+            },
+            output_to_source: CoordinateTransform {
+                x_numerator: bounds.width,
+                x_denominator: output_bounds.width,
+                y_numerator: bounds.height,
+                y_denominator: output_bounds.height,
+            },
+            resized: (bounds.width, bounds.height) != (output_bounds.width, output_bounds.height),
+            original_bounds: bounds,
+            output_bounds,
+            format: limits.format,
+            compression: limits.compression,
+            media_type: picture.media_type,
+            image_base64: BASE64.encode(picture.bytes),
             captured_at: current_timestamp_string(),
         })
     }
@@ -290,6 +330,7 @@ impl AndroidDevice {
             pointer_restored: false,
             restore_error: None,
             notes,
+            screen: None,
             execution_lock: None,
         })
     }

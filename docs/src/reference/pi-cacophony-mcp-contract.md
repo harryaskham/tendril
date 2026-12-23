@@ -81,9 +81,11 @@ Those names are semver-relevant.
 
 | Tool | Required arguments | Optional arguments | Notes |
 | --- | --- | --- | --- |
-| `list` | none | none | Discovers windows, displays, and cameras. |
-| `capture` | exactly one of `window`, `display`, or `camera` | `max_width`, `max_height`, `format`, `compression`, `timeout_ms` | Uses the same typed request model as CLI capture; camera frames use AVFoundation/V4L2/DirectShow through ffmpeg. |
-| `run` | exactly one of `window` or `display`, plus `input_definition` | `restore_focus`, `no_restore_focus`, `no_lock`, `lock_timeout_ms`, `lock_stale_ms`, `lock_path` | `input_definition` is the same text/DSL field accepted by CLI `run`, including pointer-local hover actions such as `move(x,y)` / `hover(x,y)`, double-click actions such as `dblclick(x,y)` / `doubleclick(x,y)`, and wheel actions such as `scroll(x,y,dy)`; focus-restoration and lock options mirror CLI `run` and default to restoring previous focus through the host-local execution queue. |
+| `list` | none | a place | Discovers windows, displays, and cameras. |
+| `capture` | exactly one of `window`, `display`, or `camera` | `max_width`, `max_height`, `format`, `compression`, `timeout_ms`, a place | Returns the picture as an MCP image. Uses the same typed request model as CLI capture; camera frames use AVFoundation/V4L2/DirectShow through ffmpeg. |
+| `run` | exactly one of `window` or `display`, plus `input_definition` | `restore_focus`, `no_restore_focus`, `no_lock`, `lock_timeout_ms`, `lock_stale_ms`, `lock_path`, `settle_ms`, `no_picture`, `max_width`, `max_height`, a place | Returns what changed, and the new picture as an MCP image if anything did. `input_definition` is the same text/DSL field accepted by CLI `run`, including pointer-local hover actions such as `move(x,y)` / `hover(x,y)`, double-click actions such as `dblclick(x,y)` / `doubleclick(x,y)`, and wheel actions such as `scroll(x,y,dy)`; focus-restoration and lock options mirror CLI `run` and default to restoring previous focus through the host-local execution queue. |
+
+A place is `remote`, `wsl_tunnel` or `android`; see [the MCP guide](../mcp.md).
 
 Representative `tools/call` payloads:
 

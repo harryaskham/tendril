@@ -51,3 +51,12 @@ jobs:
         # (bd-acf75f). On these dedicated NixOS runners the daemon honors it and
         # there is no stale /homeless-shelter, unlike the azure-ephemeral pool.
         run: nix flake check --print-build-logs --option sandbox true
+
+      # Already built by the check above. These are what an agent sees of a real window.
+      - name: Pictures from the live check
+        run: nix build .#checks.x86_64-linux.live --out-link live-pictures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-pictures
+          path: live-pictures/
+          retention-days: 14

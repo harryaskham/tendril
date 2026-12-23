@@ -197,6 +197,7 @@ pub struct CaptureCommand {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Args, Serialize, Deserialize, JsonSchema)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct RunCommand {
     /// Disable the default host-local execution lock/queue for this run.
     #[arg(long = "no-lock")]
@@ -214,6 +215,36 @@ pub struct RunCommand {
     /// Override the host-local execution lock root path for advanced workflows.
     #[arg(long = "lock-path")]
     pub lock_path: Option<PathBuf>,
+
+    /// Longest time in milliseconds to wait for the screen to settle afterwards (default 2500).
+    #[arg(long = "settle-ms")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settle_ms: Option<u64>,
+
+    /// Act without looking: no waiting, no picture and no list of changes.
+    #[arg(long = "no-picture")]
+    #[serde(default)]
+    pub no_picture: bool,
+
+    /// Fit the picture of the result into this width.
+    #[arg(long)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_width: Option<u32>,
+
+    /// Fit the picture of the result into this height.
+    #[arg(long)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_height: Option<u32>,
+
+    /// Write the picture of the result to a file, with a red box round each change.
+    #[arg(short = 'o', long, conflicts_with = "no_picture")]
+    #[serde(skip)]
+    pub output: Option<PathBuf>,
+
+    /// Put the picture into the JSON as base64. The MCP server asks for this from other machines.
+    #[arg(long = "inline-picture", hide = true)]
+    #[serde(skip)]
+    pub inline_picture: bool,
 
     /// Text or DSL input definition, e.g. `send("hi")`, `lclick(10,20)`, `hover(10,20)`, `dblclick(10,20)`, `scroll(10,20,3)`, or `click(33)` for an element from list-elements.
     pub input_definition: Option<String>,
@@ -239,6 +270,12 @@ impl Default for RunCommand {
             lock_timeout_ms: None,
             lock_stale_ms: None,
             lock_path: None,
+            settle_ms: None,
+            no_picture: false,
+            max_width: None,
+            max_height: None,
+            output: None,
+            inline_picture: false,
             input_definition: None,
             restore_focus: true,
             no_restore_focus: false,

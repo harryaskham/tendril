@@ -62,7 +62,7 @@ anyhow.workspace = true
 base64.workspace = true
 clap.workspace = true
 image.workspace = true
-mcp-cli = { git = "https://github.com/harryaskham/mcp-cli", branch = "main" }
+mcp-cli = { package = "mcp-cli-core", path = "crates/mcp-cli" }
 feedback-cli.workspace = true
 pollster.workspace = true
 tendril-win32 = { path = "crates/tendril-win32" }
@@ -112,6 +112,11 @@ tracing-subscriber = "0.3.19"
 updatable-cli = { git = "https://github.com/harryaskham/updatable-cli", branch = "main" }
 feedback-cli = { git = "https://github.com/harryaskham/feedback-cli", branch = "main" }
 zbus = "4.4.0"
+
+# updatable-cli and feedback-cli add their tools to Tendril's MCP router, so all three must build
+# against the same mcp-cli: the submodule.
+[patch."https://github.com/harryaskham/mcp-cli"]
+mcp-cli-core = { path = "crates/mcp-cli" }
 
 [workspace.metadata.crane]
 name = "tendril-workspace"

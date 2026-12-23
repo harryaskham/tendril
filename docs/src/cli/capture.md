@@ -51,4 +51,6 @@ Window/display JSON output includes the selected target, original/output bounds,
 
 If a flag is omitted, Tendril falls back to values from `config.yaml` for capture format, compression, and optional max dimensions.
 
+Over MCP the picture is an image in the result, and fits 1024 × 1024 by default.
+
 See [Configuration](../reference/configuration.md) for defaults.

@@ -571,9 +571,50 @@ pub struct RunOutput {
     pub restore_error: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// What the run did to the screen. Absent with `--no-picture`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen: Option<ScreenReport>,
     /// Host-local execution lock/queue metadata for this run invocation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub execution_lock: Option<ExecutionLockReport>,
+}
+
+/// What a run did to the screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenReport {
+    /// One line to read first, such as `3 areas changed.` or `Nothing changed.`
+    pub summary: String,
+    /// `None` when Tendril could not look.
+    pub changed: Option<bool>,
+    /// False when the screen was still changing when time was up.
+    pub settled: bool,
+    pub waited_ms: u64,
+    /// The areas that changed, in the coordinates `run` uses.
+    pub changes: Vec<Bounds>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub opened: Vec<OpenWindow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub closed: Vec<OpenWindow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<ScreenPicture>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenWindow {
+    pub id: String,
+    pub title: String,
+}
+
+/// The screen after a run, with a red box round each change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenPicture {
+    pub width: u32,
+    pub height: u32,
+    /// Multiply a point in the picture by this to get the coordinates `run` uses.
+    pub output_to_source: CoordinateTransform,
+    pub media_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_base64: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

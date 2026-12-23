@@ -36,17 +36,17 @@
     "mcp-cli": {
       "flake": false,
       "locked": {
-        "lastModified": 1780756179,
-        "narHash": "sha256-7l2X7lxNxlhiciODP9F8szgwAaBOumA17yGZoINz564=",
+        "lastModified": 1797248963,
+        "narHash": "sha256-U0iFgu1W2j/V4nZPYcsOHKLgvokjC28gJiss9EWlnYw=",
         "owner": "harryaskham",
         "repo": "mcp-cli",
-        "rev": "941015b41aeb71a1af7efafc4d66727a93048696",
+        "rev": "50066b7c291a6849e37d068aa1369f9545f3dc91",
         "type": "github"
       },
       "original": {
         "owner": "harryaskham",
         "repo": "mcp-cli",
-        "rev": "941015b41aeb71a1af7efafc4d66727a93048696",
+        "rev": "50066b7c291a6849e37d068aa1369f9545f3dc91",
         "type": "github"
       }
     },
