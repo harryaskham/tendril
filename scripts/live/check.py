@@ -357,6 +357,23 @@ def you_first(window: Window) -> None:
     expect("the edge is no change on the screen", whole["changes"] == in_menu_bar, whole)
 
 
+def titles(window: Window) -> None:
+    """With "Trail log" and "Old log" both open."""
+    def trail() -> str:
+        return window.control("Trail", "text", "textfield")["value"]
+
+    ran = data("--window", "Trail log", "run", "--no-picture", 'fill("Trail", "By title")')
+    expect("a window is used by its title", ran["target"]["id"] == window.id and trail() == "By title", ran)
+    seen = data("--window", "trail", "list-elements")
+    expect("part of a title is enough to look", seen["target"]["id"] == window.id, seen["target"])
+    part = refusal("--window", "trail", "run", 'fill("Trail", "By part")')
+    offered = [found["id"] for found in part["details"]["found"]]
+    expect("and not to act", part["code"] == "target_not_found" and offered == [window.id] and trail() == "By title", part)
+    two = refusal("--window", "log", "capture")
+    expect("two windows that fit are both given back", two["code"] == "target_ambiguous" and len(two["details"]["found"]) == 2, two)
+    print(two["message"])
+
+
 def closing(form: subprocess.Popen, window: Window) -> None:
     closed = window.run('click("Close")')
     expect("a window that closes is reported", closed["summary"].startswith("The window closed."), closed)
@@ -372,6 +389,7 @@ def main() -> None:
         mcp_pictures(window)
         names(form, window)
         you_first(window)
+        titles(window)
         closing(form, window)
     finally:
         form.kill()

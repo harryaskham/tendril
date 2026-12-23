@@ -16,6 +16,7 @@ pub mod logging;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod mac_edge;
 pub mod model;
+mod named_window;
 pub mod person;
 pub mod platform;
 pub mod remote;

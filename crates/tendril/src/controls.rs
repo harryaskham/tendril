@@ -164,7 +164,7 @@ fn find<'a>(
 }
 
 /// Capitals, spacing, and a closing colon or ellipsis make no difference.
-fn plain(name: &str) -> String {
+pub(crate) fn plain(name: &str) -> String {
     name.trim()
         .trim_end_matches(['.', '…', ':', '*', ' '])
         .split_whitespace()

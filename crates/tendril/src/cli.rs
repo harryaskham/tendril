@@ -23,7 +23,8 @@ pub struct TendrilCli {
     #[arg(long, global = true)]
     pub json: bool,
 
-    /// Scope target-aware commands to a window.
+    /// Scope target-aware commands to a window: its id from `list`, or its title or program when
+    /// only one window has it.
     #[arg(long, global = true)]
     pub window: Option<String>,
 

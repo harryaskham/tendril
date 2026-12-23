@@ -32,10 +32,11 @@ use crate::execution_lock::{
 };
 use crate::input::{execute_run, parse_input_definition, render_run_human};
 use crate::model::{
-    AliasInput, AliasOutput, CameraCaptureOutput, CapabilitySet, CaptureInput, ElementListInput,
-    ElementListOutput, ListInput, ListOutput, RunInput, RunInputPayload, RunOutput, ScreenReport,
-    ShellKind, TargetDescriptor, TargetKind, TargetSelector,
+    AliasInput, AliasOutput, CameraCaptureOutput, CapabilitySet, CaptureInput, CaptureOutput,
+    ElementListInput, ElementListOutput, ListInput, ListOutput, RunInput, RunInputPayload,
+    RunOutput, ScreenReport, ShellKind, TargetDescriptor, TargetKind, TargetSelector,
 };
+use crate::named_window::{Use, with_id};
 use crate::person::{AGENT_ENV, Desk, Who};
 use crate::platform::{
     AdapterContext, AdapterInfo, CaptureTargetKind, PermissionKind, PermissionRequestOutcome,
@@ -88,6 +89,8 @@ impl CommandContext {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TargetScope {
+    /// The window's id from `list`, or its title or program when only one window has it. For
+    /// `capture` and `list_elements`, part of the title is enough.
     pub window: Option<String>,
     pub display: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -518,7 +521,7 @@ fn dispatch_capture_command(
         "validated capture request"
     );
     let adapter = adapter_for_context(AdapterContext::detect());
-    let output = execute_capture(&input, adapter.as_ref())?;
+    let output = capture_named(input, adapter.as_ref())?;
     if let Some(path) = &command.output {
         write_capture_to_file(&output.image_base64, path)?;
     }
@@ -661,6 +664,10 @@ fn locked_run(
     config: &TendrilConfig,
     adapter: &dyn PlatformAdapter,
 ) -> Result<RunOutput, TendrilError> {
+    let input = &RunInput {
+        target: with_id(&input.target, adapter, Use::Act)?,
+        ..input.clone()
+    };
     let desk = desk_of(command, config, adapter);
     let started = Instant::now();
     let mut waited = desk.wait_for_pause(started)?;
@@ -953,7 +960,7 @@ fn mcp_capture(context: &CommandContext, request: CaptureRequest) -> Result<Valu
     let input = build_capture_input(&target, &options, &context.config)
         .map_err(|error| error.to_json_error())?;
     let adapter = context.adapter_with_x11_display(target.x11_display.as_deref());
-    to_data(execute_capture(&input, adapter.as_ref()))
+    to_data(capture_named(input, adapter.as_ref()))
 }
 
 fn mcp_run(context: &CommandContext, request: RunRequest) -> Result<Value, JsonError> {
@@ -1087,7 +1094,20 @@ fn execute_list_elements(
     input: &ElementListInput,
     adapter: &dyn PlatformAdapter,
 ) -> Result<ElementListOutput, TendrilError> {
-    adapter.list_elements(input)
+    let mut input = input.clone();
+    if let Some(target) = &mut input.target {
+        *target = with_id(target, adapter, Use::Look)?;
+    }
+    adapter.list_elements(&input)
+}
+
+/// Take the picture of a window given by its id or by its name.
+fn capture_named(
+    mut input: CaptureInput,
+    adapter: &dyn PlatformAdapter,
+) -> Result<CaptureOutput, TendrilError> {
+    input.target = with_id(&input.target, adapter, Use::Look)?;
+    execute_capture(&input, adapter)
 }
 
 fn model_target_from_platform(target: crate::platform::TargetDescriptor) -> TargetDescriptor {
