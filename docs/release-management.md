@@ -1,6 +1,6 @@
 # Release management
 
-Tendril ships through a tag-only, self-hosted release pipeline whose artifacts match the shared `updatable-cli` contract.
+Tendril ships through a tag-only release pipeline whose artifacts match the shared `updatable-cli` contract.
 
 ## Version source of truth
 
@@ -11,19 +11,17 @@ Tendril ships through a tag-only, self-hosted release pipeline whose artifacts m
 
 ## Supported release targets
 
-The self-hosted matrix builds binaries for:
+Each target builds on a GitHub runner of its own kind, with that runner's own Rust:
 
-- `x86_64-linux` natively on `[self-hosted, nix, x86_64-linux]`
-- `aarch64-linux` as a static musl cross-build on `[self-hosted, nix, x86_64-linux]`
-- `aarch64-darwin` natively on `[self-hosted, nix, aarch64-darwin]`
+| Target | Runner | Rust target |
+| --- | --- | --- |
+| `x86_64-linux` | `ubuntu-latest` | `x86_64-unknown-linux-musl` |
+| `aarch64-linux` | `ubuntu-24.04-arm` | `aarch64-unknown-linux-musl` |
+| `aarch64-darwin` | `macos-latest` | `aarch64-apple-darwin` |
 
-Native jobs build inside the repository development shell with Cargo:
+The Linux binaries are static and run on any distribution. The job fails if a Linux binary asks for a loader or a macOS one links to `/nix/store`. `nix build .#tendril` is not used, because its output is wrapped with the Nix paths of its helper programs.
 
-```bash
-nix develop --command cargo build --release --locked -p tendril --bin tendril
-```
-
-No native aarch64 Linux Actions runner is registered. That lane runs the `aarch64-unknown-linux-musl` target with Nixpkgs' host-runnable cross Cargo, rustc, and sysroot-aware musl compiler wrappers, producing a static portable binary without rustup downloads, the heavyweight desktop dev shell, or changes to the immutable tag's flake outputs. Native targets use the dev shell. Both paths intentionally differ from `nix build .#tendril`: the Nix package wraps the executable to provide runtime dependencies and is not portable outside the Nix store.
+A pull request that changes the workflow builds and runs all three archives and publishes nothing.
 
 ## Canonical assets
 
@@ -34,9 +32,9 @@ tendril-<semver>-<target>.tar.gz
 tendril-<semver>-<target>.sha256
 ```
 
-The archive contains `tendril-<semver>-<target>/tendril`, exactly where `updatable-cli::AssetStrategy::TendrilStyle` expects it. Darwin publication fails if `otool -L` still reports any `/nix/store` dependency.
+The archive contains `tendril-<semver>-<target>/tendril`, exactly where `updatable-cli::AssetStrategy::TendrilStyle` expects it.
 
-The release is created as a draft, each target uploads its pair, and a final self-hosted job publishes only after all six expected files are present.
+The release is published in one step, once all six files are there. Its notes are the version's section of `CHANGELOG.md`.
 
 ## Local staging and smoke
 
@@ -54,7 +52,7 @@ The release is created as a draft, each target uploads its pair, and a final sel
 
 ## Update verification
 
-Every native release job extracts the exact uploaded archive and runs:
+Every release job extracts the archive it made and runs:
 
 ```bash
 tendril version
