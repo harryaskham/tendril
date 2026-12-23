@@ -1552,7 +1552,7 @@ mod tests {
     #[test]
     fn wayland_backend_error_describes_supported_matrices_without_grim_requirement() {
         let error =
-            wayland_discovery_backend_error(&AdapterContext::linux(DesktopSession::Wayland, None));
+            wayland_discovery_backend_error(&AdapterContext::linux(DesktopSession::Wayland));
 
         match error {
             PlatformAdapterError::UnsupportedCapability(capability) => {

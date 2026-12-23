@@ -1,7 +1,7 @@
 use tendril::platform::{
-    AdapterContext, AudioBackend, AudioCapabilityProbe, AudioSourceKind, CaptureAdapter,
-    CaptureTargetKind, DesktopSession, InputControlAdapter, LinuxAdapter, MacOsAdapter,
-    PermissionState, PlatformAdapter, PlatformAdapterError, PlatformKind, WindowsAdapter,
+    AdapterContext, CaptureAdapter, CaptureTargetKind, DesktopSession, InputControlAdapter,
+    LinuxAdapter, MacOsAdapter, PermissionState, PlatformAdapter, PlatformAdapterError,
+    PlatformKind, WindowsAdapter,
 };
 
 #[test]
@@ -15,7 +15,6 @@ fn adapters_expose_stateless_permissions_and_capability_contracts() {
             PlatformKind::Linux,
             Box::new(LinuxAdapter::new(AdapterContext::linux(
                 DesktopSession::X11,
-                Some(AudioBackend::PipeWire),
             ))),
         ),
         (
@@ -77,24 +76,12 @@ fn adapters_expose_stateless_permissions_and_capability_contracts() {
             input_support.capability,
             tendril::platform::Capability::InputControl
         );
-
-        let microphone = adapter
-            .probe_audio_capture(&tendril::platform::AudioProbeRequest {
-                source: AudioSourceKind::Microphone,
-                duration_hint_ms: Some(250),
-            })
-            .expect("microphone support should be described");
-        assert!(!microphone.supported_sample_rates_hz.is_empty());
-        assert!(!microphone.supported_channel_counts.is_empty());
     }
 }
 
 #[test]
 fn unsupported_platform_paths_surface_structured_capability_errors() {
-    let linux_wayland = LinuxAdapter::new(AdapterContext::linux(
-        DesktopSession::Wayland,
-        Some(AudioBackend::PipeWire),
-    ));
+    let linux_wayland = LinuxAdapter::new(AdapterContext::linux(DesktopSession::Wayland));
 
     let capture_support = linux_wayland
         .capture_support(CaptureTargetKind::Window)
@@ -151,26 +138,6 @@ fn unsupported_platform_paths_surface_structured_capability_errors() {
             );
         }
         Err(other) => panic!("unexpected error: {other:?}"),
-    }
-
-    let macos = MacOsAdapter::new(AdapterContext::macos());
-    let loopback_error = macos
-        .probe_audio_capture(&tendril::platform::AudioProbeRequest {
-            source: AudioSourceKind::SystemLoopback,
-            duration_hint_ms: Some(250),
-        })
-        .expect_err("macos loopback should remain unsupported in v0.0.1");
-
-    match loopback_error {
-        PlatformAdapterError::UnsupportedCapability(capability) => {
-            assert_eq!(
-                capability.capability,
-                tendril::platform::Capability::AudioLoopbackCapture
-            );
-            assert_eq!(capability.platform, PlatformKind::MacOs);
-            assert!(capability.suggested_action.is_some());
-        }
-        other => panic!("unexpected error: {other:?}"),
     }
 }
 

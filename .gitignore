@@ -4,3 +4,6 @@ result-*
 target
 .direnv
 dist/
+tendril-artifacts/
+.cacophony/agent/*/summary/
+__pycache__/

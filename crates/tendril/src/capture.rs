@@ -53,7 +53,6 @@ fn resolve_target(
                 match input.target.kind() {
                     crate::model::TargetKind::Window => "window",
                     crate::model::TargetKind::Display => "display",
-                    crate::model::TargetKind::AudioSource => "audio_source",
                 },
                 input.target.id(),
             )

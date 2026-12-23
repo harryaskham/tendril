@@ -54,21 +54,10 @@ pub enum DesktopSession {
     Unknown,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AudioBackend {
-    CoreAudio,
-    PipeWire,
-    PulseAudio,
-    Wasapi,
-    Unknown,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdapterContext {
     pub platform: PlatformKind,
     pub session: DesktopSession,
-    pub audio_backend: Option<AudioBackend>,
     /// Explicit X11 display name (for example `:99`) to connect to, overriding
     /// the process `$DISPLAY`. Lets a long-lived MCP server target a display
     /// that came up after it spawned (bd-6abe70). `None` uses ambient
@@ -87,22 +76,13 @@ impl AdapterContext {
 
         #[cfg(target_os = "linux")]
         {
-            Self::linux(
-                detect_linux_session(
-                    env::var("XDG_SESSION_TYPE").ok().as_deref(),
-                    env::var_os("DISPLAY").as_deref(),
-                    env::var_os("WAYLAND_DISPLAY").as_deref(),
-                    env::var_os("XDG_RUNTIME_DIR").as_deref(),
-                    &|path| std::path::Path::new(path).exists(),
-                ),
-                detect_linux_audio_backend(
-                    env::var_os("PIPEWIRE_RUNTIME_DIR").as_deref(),
-                    env::var_os("PULSE_SERVER").as_deref(),
-                    env::var_os("PULSE_RUNTIME_PATH").as_deref(),
-                    env::var_os("XDG_RUNTIME_DIR").as_deref(),
-                    &|path| std::path::Path::new(path).exists(),
-                ),
-            )
+            Self::linux(detect_linux_session(
+                env::var("XDG_SESSION_TYPE").ok().as_deref(),
+                env::var_os("DISPLAY").as_deref(),
+                env::var_os("WAYLAND_DISPLAY").as_deref(),
+                env::var_os("XDG_RUNTIME_DIR").as_deref(),
+                &|path| std::path::Path::new(path).exists(),
+            ))
         }
 
         #[cfg(target_os = "windows")]
@@ -116,17 +96,15 @@ impl AdapterContext {
         Self {
             platform: PlatformKind::MacOs,
             session: DesktopSession::MacOsWindowServer,
-            audio_backend: Some(AudioBackend::CoreAudio),
             x11_display: None,
         }
     }
 
     #[must_use]
-    pub const fn linux(session: DesktopSession, audio_backend: Option<AudioBackend>) -> Self {
+    pub const fn linux(session: DesktopSession) -> Self {
         Self {
             platform: PlatformKind::Linux,
             session,
-            audio_backend,
             x11_display: None,
         }
     }
@@ -147,7 +125,6 @@ impl AdapterContext {
         Self {
             platform: PlatformKind::Windows11,
             session: DesktopSession::WindowsDesktop,
-            audio_backend: Some(AudioBackend::Wasapi),
             x11_display: None,
         }
     }
@@ -157,7 +134,6 @@ impl AdapterContext {
 pub struct AdapterInfo {
     pub platform: PlatformKind,
     pub session: DesktopSession,
-    pub audio_backend: Option<AudioBackend>,
     pub stateless: bool,
 }
 
@@ -167,7 +143,6 @@ impl AdapterInfo {
         Self {
             platform: context.platform,
             session: context.session,
-            audio_backend: context.audio_backend,
             stateless: true,
         }
     }
@@ -180,8 +155,6 @@ pub enum Capability {
     WindowCapture,
     DisplayCapture,
     InputControl,
-    AudioLoopbackCapture,
-    AudioInputCapture,
     ElementDiscovery,
 }
 
@@ -194,17 +167,9 @@ pub enum CaptureTargetKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum AudioSourceKind {
-    SystemLoopback,
-    Microphone,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum PermissionKind {
     ScreenCapture,
     Accessibility,
-    Microphone,
     Camera,
 }
 
@@ -356,7 +321,6 @@ pub enum AdapterOperation {
     Capture,
     InputControl,
     PermissionCheck,
-    AudioProbe,
     ElementDiscovery,
 }
 
@@ -710,22 +674,6 @@ fn load_input_fixture(
     }))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AudioProbeRequest {
-    pub source: AudioSourceKind,
-    pub duration_hint_ms: Option<u32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AudioCapabilityReport {
-    pub source: AudioSourceKind,
-    pub backend: AudioBackend,
-    pub supported_sample_rates_hz: Vec<u32>,
-    pub supported_channel_counts: Vec<u8>,
-    pub permissions: Vec<PermissionStatus>,
-    pub notes: Vec<String>,
-}
-
 pub trait TargetDiscoveryAdapter {
     fn target_discovery_support(&self) -> Result<FeatureSupport, PlatformAdapterError>;
 
@@ -754,21 +702,8 @@ pub trait PermissionAdapter {
     fn permissions(&self) -> Vec<PermissionStatus>;
 }
 
-pub trait AudioCapabilityProbe {
-    fn probe_audio_capture(
-        &self,
-        request: &AudioProbeRequest,
-    ) -> Result<AudioCapabilityReport, PlatformAdapterError>;
-}
-
 pub trait PlatformAdapter:
-    Send
-    + Sync
-    + TargetDiscoveryAdapter
-    + CaptureAdapter
-    + InputControlAdapter
-    + PermissionAdapter
-    + AudioCapabilityProbe
+    Send + Sync + TargetDiscoveryAdapter + CaptureAdapter + InputControlAdapter + PermissionAdapter
 {
     fn info(&self) -> AdapterInfo;
 
@@ -964,9 +899,6 @@ fn macos_settings_pane_url(kind: PermissionKind) -> &'static str {
         PermissionKind::Accessibility => {
             "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
         }
-        PermissionKind::Microphone => {
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
-        }
         PermissionKind::Camera => {
             "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera"
         }
@@ -1023,12 +955,6 @@ fn macos_permission_request_plans() -> Vec<MacPermissionRequestPlan> {
             permission: PermissionKind::Accessibility,
             settings_url: macos_settings_pane_url(PermissionKind::Accessibility),
             prompt_jxa: true,
-            screencapture_probe: false,
-        },
-        MacPermissionRequestPlan {
-            permission: PermissionKind::Microphone,
-            settings_url: macos_settings_pane_url(PermissionKind::Microphone),
-            prompt_jxa: false,
             screencapture_probe: false,
         },
     ]
@@ -1130,7 +1056,7 @@ pub fn request_macos_permissions() -> Vec<PermissionRequestOutcome> {
                 PermissionKind::Accessibility => {
                     probe_to_state(probe_macos_accessibility_permission())
                 }
-                _ => PermissionState::Unknown,
+                PermissionKind::Camera => PermissionState::Unknown,
             };
             PermissionRequestOutcome {
                 permission: plan.permission,
@@ -1195,55 +1121,12 @@ impl MacOsAdapter {
         }
     }
 
-    fn microphone_permission() -> PermissionStatus {
-        PermissionStatus::unknown(
-            PermissionKind::Microphone,
-            "macOS microphone capture requires Microphone consent.",
-            "Grant Microphone access in System Settings > Privacy & Security > Microphone, then rerun tendril.",
-        )
-    }
-
     fn camera_permission() -> PermissionStatus {
         PermissionStatus::unknown(
             PermissionKind::Camera,
             "macOS camera capture requires Camera consent.",
             "Grant Camera access in System Settings > Privacy & Security > Camera, then rerun tendril.",
         )
-    }
-
-    /// Decide the system-loopback capability from a detected virtual loopback
-    /// device. macOS has no built-in system audio loopback, so capture is only
-    /// supported when a virtual loopback device (e.g. `BlackHole`) is present.
-    fn system_loopback_capability(
-        loopback: Option<crate::listen::AvfAudioDevice>,
-        platform: PlatformKind,
-    ) -> Result<AudioCapabilityReport, PlatformAdapterError> {
-        match loopback {
-            Some(device) => Ok(AudioCapabilityReport {
-                source: AudioSourceKind::SystemLoopback,
-                backend: AudioBackend::CoreAudio,
-                supported_sample_rates_hz: vec![44_100, 48_000],
-                supported_channel_counts: vec![1, 2],
-                permissions: vec![Self::microphone_permission()],
-                notes: vec![
-                    format!(
-                        "System audio capture uses the virtual loopback device '{}'; route system output to it (e.g. via a Multi-Output Device) so the capture is not silent.",
-                        device.name
-                    ),
-                    "Audio capture remains command-scoped and does not create a background daemon."
-                        .to_owned(),
-                ],
-            }),
-            None => Err(PlatformAdapterError::unsupported(
-                Capability::AudioLoopbackCapture,
-                platform,
-                CapabilityErrorReason::UnsupportedFeature,
-                "macOS has no built-in system audio loopback; capture requires a virtual loopback device (e.g. BlackHole) and none was detected.",
-                Some(
-                    "Install a virtual loopback device such as BlackHole (`brew install blackhole-2ch`), route system output to it via a Multi-Output Device, then rerun `tendril listen --source system`.",
-                ),
-            )),
-        }
     }
 }
 
@@ -1378,34 +1261,8 @@ impl PermissionAdapter for MacOsAdapter {
         vec![
             Self::screen_capture_permission(),
             Self::accessibility_permission(),
-            Self::microphone_permission(),
             Self::camera_permission(),
         ]
-    }
-}
-
-impl AudioCapabilityProbe for MacOsAdapter {
-    fn probe_audio_capture(
-        &self,
-        request: &AudioProbeRequest,
-    ) -> Result<AudioCapabilityReport, PlatformAdapterError> {
-        match request.source {
-            AudioSourceKind::SystemLoopback => Self::system_loopback_capability(
-                crate::listen::detect_macos_loopback_device(),
-                self.platform(),
-            ),
-            AudioSourceKind::Microphone => Ok(AudioCapabilityReport {
-                source: AudioSourceKind::Microphone,
-                backend: AudioBackend::CoreAudio,
-                supported_sample_rates_hz: vec![16_000, 44_100, 48_000],
-                supported_channel_counts: vec![1, 2],
-                permissions: vec![Self::microphone_permission()],
-                notes: vec![
-                    "Audio capture remains command-scoped and does not create a background daemon."
-                        .to_owned(),
-                ],
-            }),
-        }
     }
 }
 
@@ -1432,10 +1289,6 @@ impl LinuxAdapter {
 
     fn platform(&self) -> PlatformKind {
         self.context.platform
-    }
-
-    fn audio_backend(&self) -> AudioBackend {
-        self.context.audio_backend.unwrap_or(AudioBackend::Unknown)
     }
 }
 
@@ -1628,56 +1481,10 @@ impl PermissionAdapter for LinuxAdapter {
                 "Linux input control generally depends on session support instead of a centralized permission prompt.",
             ),
             PermissionStatus::not_required(
-                PermissionKind::Microphone,
-                "Audio device access is usually mediated by the active audio stack and user session.",
-            ),
-            PermissionStatus::not_required(
                 PermissionKind::Camera,
                 "Linux camera (V4L2) access is mediated by device-node permissions and the user session, not a centralized privacy prompt.",
             ),
         ]
-    }
-}
-
-impl AudioCapabilityProbe for LinuxAdapter {
-    fn probe_audio_capture(
-        &self,
-        request: &AudioProbeRequest,
-    ) -> Result<AudioCapabilityReport, PlatformAdapterError> {
-        let backend = self.audio_backend();
-        if backend == AudioBackend::Unknown {
-            return Err(PlatformAdapterError::unsupported(
-                match request.source {
-                    AudioSourceKind::SystemLoopback => Capability::AudioLoopbackCapture,
-                    AudioSourceKind::Microphone => Capability::AudioInputCapture,
-                },
-                self.platform(),
-                CapabilityErrorReason::UnsupportedSession,
-                "The Linux adapter could not detect a supported audio backend.",
-                Some("Run Tendril inside a PipeWire or PulseAudio user session and retry."),
-            ));
-        }
-
-        Ok(AudioCapabilityReport {
-            source: request.source,
-            backend,
-            supported_sample_rates_hz: vec![16_000, 44_100, 48_000],
-            supported_channel_counts: vec![1, 2],
-            permissions: vec![PermissionStatus::not_required(
-                PermissionKind::Microphone,
-                "Audio capture support is determined by the active Linux audio backend.",
-            )],
-            notes: vec![match request.source {
-                AudioSourceKind::SystemLoopback => {
-                    "Loopback capture support depends on monitor/portal exposure from the active backend."
-                        .to_owned()
-                }
-                AudioSourceKind::Microphone => {
-                    "Microphone capture is explicit and command-scoped; no hidden recording session is retained."
-                        .to_owned()
-                }
-            }],
-        })
     }
 }
 
@@ -1704,14 +1511,6 @@ impl WindowsAdapter {
 
     fn platform(&self) -> PlatformKind {
         self.context.platform
-    }
-
-    fn microphone_permission() -> PermissionStatus {
-        PermissionStatus::unknown(
-            PermissionKind::Microphone,
-            "Windows microphone capture may be gated by the Privacy > Microphone setting for desktop apps.",
-            "Enable microphone access for desktop apps in Settings > Privacy & security > Microphone before retrying.",
-        )
     }
 
     fn camera_permission() -> PermissionStatus {
@@ -1811,40 +1610,8 @@ impl PermissionAdapter for WindowsAdapter {
                 PermissionKind::Accessibility,
                 "Desktop input control uses user-session APIs rather than a dedicated accessibility prompt.",
             ),
-            Self::microphone_permission(),
             Self::camera_permission(),
         ]
-    }
-}
-
-impl AudioCapabilityProbe for WindowsAdapter {
-    fn probe_audio_capture(
-        &self,
-        request: &AudioProbeRequest,
-    ) -> Result<AudioCapabilityReport, PlatformAdapterError> {
-        Ok(AudioCapabilityReport {
-            source: request.source,
-            backend: AudioBackend::Wasapi,
-            supported_sample_rates_hz: vec![16_000, 44_100, 48_000],
-            supported_channel_counts: vec![1, 2],
-            permissions: match request.source {
-                AudioSourceKind::SystemLoopback => vec![PermissionStatus::not_required(
-                    PermissionKind::Microphone,
-                    "WASAPI loopback capture does not require microphone access.",
-                )],
-                AudioSourceKind::Microphone => vec![Self::microphone_permission()],
-            },
-            notes: vec![match request.source {
-                AudioSourceKind::SystemLoopback => {
-                    "System loopback is exposed via WASAPI and remains command-scoped."
-                        .to_owned()
-                }
-                AudioSourceKind::Microphone => {
-                    "Microphone capture may require desktop-app privacy approval in addition to device availability."
-                        .to_owned()
-                }
-            }],
-        })
     }
 }
 
@@ -3659,47 +3426,16 @@ fn x11_socket_available(path_exists: &dyn Fn(&std::path::Path) -> bool) -> bool 
     })
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn detect_linux_audio_backend(
-    pipewire_runtime_dir: Option<&std::ffi::OsStr>,
-    pulse_server: Option<&std::ffi::OsStr>,
-    pulse_runtime_path: Option<&std::ffi::OsStr>,
-    xdg_runtime_dir: Option<&std::ffi::OsStr>,
-    path_exists: &dyn Fn(&std::path::Path) -> bool,
-) -> Option<AudioBackend> {
-    if pipewire_runtime_dir.is_some() {
-        return Some(AudioBackend::PipeWire);
-    }
-    if pulse_server.is_some() || pulse_runtime_path.is_some() {
-        return Some(AudioBackend::PulseAudio);
-    }
-    // Fall back to probing well-known sockets under XDG_RUNTIME_DIR. On many
-    // NixOS/systemd setups the PIPEWIRE_RUNTIME_DIR / PULSE_SERVER env vars
-    // are not exported even though the daemons are running and reachable via
-    // their default sockets.
-    if let Some(runtime_dir) = xdg_runtime_dir {
-        let base = std::path::Path::new(runtime_dir);
-        if path_exists(&base.join("pipewire-0")) {
-            return Some(AudioBackend::PipeWire);
-        }
-        if path_exists(&base.join("pulse/native")) {
-            return Some(AudioBackend::PulseAudio);
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
-        AdapterContext, AudioBackend, AudioCapabilityProbe, AudioSourceKind, Bounds,
-        CaptureAdapter, CaptureTargetKind, DesktopSession, InputControlAdapter, InputRequest,
-        LinuxAdapter, MacOsAdapter, ModifierKey, MouseButton, PermissionAdapter, PermissionKind,
-        PermissionState, PlatformAdapter, PlatformAdapterError, PlatformKind, TargetDescriptor,
-        TargetInventory, WAYLAND_PORTAL_FALLBACK_TIMEOUT_MS, WaylandCaptureBackendError,
-        WindowsAdapter, WindowsRuntimeBackend, capture_wayland_target_with_grim,
-        crop_wayland_portal_capture_to_target, detect_linux_audio_backend, detect_linux_session,
-        execute_windows_input_with_runtime, is_macos_input_permission_error,
+        AdapterContext, Bounds, CaptureAdapter, CaptureTargetKind, DesktopSession,
+        InputControlAdapter, InputRequest, LinuxAdapter, MacOsAdapter, ModifierKey, MouseButton,
+        PermissionAdapter, PermissionKind, PermissionState, PlatformAdapter, PlatformAdapterError,
+        PlatformKind, TargetDescriptor, TargetInventory, WAYLAND_PORTAL_FALLBACK_TIMEOUT_MS,
+        WaylandCaptureBackendError, WindowsAdapter, WindowsRuntimeBackend,
+        capture_wayland_target_with_grim, crop_wayland_portal_capture_to_target,
+        detect_linux_session, execute_windows_input_with_runtime, is_macos_input_permission_error,
         javascript_string_literal, macos_accessibility_prompt_jxa, macos_double_click_jxa_script,
         macos_focus_pid_jxa_script, macos_focus_window_jxa_script,
         macos_permission_persistence_note, macos_permission_request_plans, macos_scroll_jxa_script,
@@ -3721,10 +3457,6 @@ mod tests {
             "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
         );
         assert_eq!(
-            macos_settings_pane_url(PermissionKind::Microphone),
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
-        );
-        assert_eq!(
             macos_settings_pane_url(PermissionKind::Camera),
             "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera"
         );
@@ -3740,16 +3472,12 @@ mod tests {
     }
 
     #[test]
-    fn macos_permission_request_plans_cover_screen_accessibility_and_microphone() {
+    fn macos_permission_request_plans_cover_screen_and_accessibility() {
         let plans = macos_permission_request_plans();
         let kinds: Vec<PermissionKind> = plans.iter().map(|plan| plan.permission).collect();
         assert_eq!(
             kinds,
-            vec![
-                PermissionKind::ScreenCapture,
-                PermissionKind::Accessibility,
-                PermissionKind::Microphone,
-            ]
+            vec![PermissionKind::ScreenCapture, PermissionKind::Accessibility]
         );
         for plan in &plans {
             assert!(
@@ -3758,14 +3486,11 @@ mod tests {
             );
         }
         // Screen Recording is registered via the screencapture probe; only
-        // Accessibility uses the JXA AX prompt; Microphone falls back to the
-        // settings pane (AVFoundation is not reliably JXA-bridged).
+        // Accessibility uses the JXA AX prompt.
         let screen = &plans[0];
         assert!(screen.screencapture_probe && !screen.prompt_jxa);
         let accessibility = &plans[1];
         assert!(accessibility.prompt_jxa && !accessibility.screencapture_probe);
-        let microphone = &plans[2];
-        assert!(!microphone.prompt_jxa && !microphone.screencapture_probe);
     }
 
     #[test]
@@ -3820,113 +3545,11 @@ mod tests {
     }
 
     #[test]
-    fn linux_audio_backend_detection_uses_pipewire_before_pulseaudio() {
-        let detected = detect_linux_audio_backend(
-            Some(std::ffi::OsStr::new("/run/user/1000")),
-            Some(std::ffi::OsStr::new("unix:/tmp/pulse")),
-            None,
-            None,
-            &|_| false,
-        );
-
-        assert_eq!(detected, Some(AudioBackend::PipeWire));
-    }
-
-    #[test]
-    fn linux_audio_backend_falls_back_to_pipewire_socket_probe() {
-        let detected = detect_linux_audio_backend(
-            None,
-            None,
-            None,
-            Some(std::ffi::OsStr::new("/run/user/1000")),
-            &|path| path == std::path::Path::new("/run/user/1000/pipewire-0"),
-        );
-
-        assert_eq!(detected, Some(AudioBackend::PipeWire));
-    }
-
-    #[test]
-    fn linux_audio_backend_falls_back_to_pulse_socket_probe() {
-        let detected = detect_linux_audio_backend(
-            None,
-            None,
-            None,
-            Some(std::ffi::OsStr::new("/run/user/1000")),
-            &|path| path == std::path::Path::new("/run/user/1000/pulse/native"),
-        );
-
-        assert_eq!(detected, Some(AudioBackend::PulseAudio));
-    }
-
-    #[test]
-    fn linux_audio_backend_prefers_pipewire_socket_over_pulse_socket() {
-        let detected = detect_linux_audio_backend(
-            None,
-            None,
-            None,
-            Some(std::ffi::OsStr::new("/run/user/1000")),
-            &|_| true,
-        );
-
-        assert_eq!(detected, Some(AudioBackend::PipeWire));
-    }
-
-    #[test]
-    fn linux_audio_backend_returns_none_without_env_or_sockets() {
-        let detected = detect_linux_audio_backend(None, None, None, None, &|_| false);
-        assert_eq!(detected, None);
-    }
-
-    #[test]
-    fn macos_system_loopback_capability_depends_on_virtual_device() {
-        // No virtual loopback device: capture is unsupported with actionable guidance.
-        let error = MacOsAdapter::system_loopback_capability(None, PlatformKind::MacOs)
-            .expect_err("loopback should be unsupported without a virtual device");
-        match error {
-            PlatformAdapterError::UnsupportedCapability(capability) => {
-                assert_eq!(
-                    capability.capability,
-                    super::Capability::AudioLoopbackCapture
-                );
-                assert_eq!(capability.platform, PlatformKind::MacOs);
-                assert_eq!(
-                    capability.reason,
-                    super::CapabilityErrorReason::UnsupportedFeature
-                );
-                assert!(capability.suggested_action.is_some());
-            }
-            other => panic!("unexpected error: {other:?}"),
-        }
-
-        // With a detected virtual loopback device, capture is supported and the
-        // device name is surfaced in the notes for the operator.
-        let report = MacOsAdapter::system_loopback_capability(
-            Some(crate::listen::AvfAudioDevice {
-                index: 1,
-                name: "BlackHole 2ch".to_owned(),
-            }),
-            PlatformKind::MacOs,
-        )
-        .expect("loopback should be supported with a virtual device");
-        assert_eq!(report.source, AudioSourceKind::SystemLoopback);
-        assert_eq!(report.backend, AudioBackend::CoreAudio);
-        assert!(
-            report
-                .notes
-                .iter()
-                .any(|note| note.contains("BlackHole 2ch"))
-        );
-    }
-
-    #[test]
     fn linux_wayland_input_support_branches_match_helper_tool_availability() {
         // The actionable diagnostic is asserted directly against
         // `wayland_input::missing_backend_error` in that module's unit tests so
         // we do not need to mutate process-global PATH state from this test.
-        let adapter = LinuxAdapter::new(AdapterContext::linux(
-            DesktopSession::Wayland,
-            Some(AudioBackend::PipeWire),
-        ));
+        let adapter = LinuxAdapter::new(AdapterContext::linux(DesktopSession::Wayland));
         match adapter.input_support() {
             Ok(support) => {
                 assert_eq!(support.capability, super::Capability::InputControl);
@@ -3952,23 +3575,6 @@ mod tests {
             }
             Err(other) => panic!("unexpected error: {other:?}"),
         }
-    }
-
-    #[test]
-    fn windows_microphone_probe_exposes_permission_guidance() {
-        let adapter = WindowsAdapter::new(AdapterContext::windows11());
-        let report = adapter
-            .probe_audio_capture(&super::AudioProbeRequest {
-                source: AudioSourceKind::Microphone,
-                duration_hint_ms: Some(1_000),
-            })
-            .expect("windows microphone probe should succeed");
-
-        assert_eq!(report.backend, AudioBackend::Wasapi);
-        assert_eq!(report.permissions.len(), 1);
-        assert_eq!(report.permissions[0].permission, PermissionKind::Microphone);
-        assert_eq!(report.permissions[0].state, PermissionState::Unknown);
-        assert!(report.permissions[0].suggested_action.is_some());
     }
 
     #[test]
@@ -4225,7 +3831,7 @@ mod tests {
     #[test]
     fn tendril_error_category_tracks_adapter_error_category() {
         let adapter_error = PlatformAdapterError::unsupported(
-            super::Capability::AudioLoopbackCapture,
+            super::Capability::WindowCapture,
             PlatformKind::MacOs,
             super::CapabilityErrorReason::UnsupportedFeature,
             "unsupported",
@@ -4410,10 +4016,7 @@ mod tests {
 
     #[test]
     fn wayland_capture_support_notes_describe_portal_first_strategy() {
-        let adapter = LinuxAdapter::new(AdapterContext::linux(
-            DesktopSession::Wayland,
-            Some(AudioBackend::PipeWire),
-        ));
+        let adapter = LinuxAdapter::new(AdapterContext::linux(DesktopSession::Wayland));
         let support = adapter
             .capture_support(CaptureTargetKind::Window)
             .expect("wayland capture support should be described");

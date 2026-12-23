@@ -15,10 +15,7 @@ self-contained. This audit therefore distinguishes between:
   packaged Tendril binary materially less usable for operators.
 
 `alias` and `mcp stdio` do not currently spawn extra platform helper
-programs in the Tendril runtime path. `listen` shells out to a recorder
-binary on platforms where actual capture is wired (see the `listen` rows
-below); when no recorder is available it degrades to probe-only diagnostics
-without spawning anything.
+programs in the Tendril runtime path.
 
 ## Command and platform matrix
 
@@ -45,12 +42,7 @@ without spawning anything.
 | `run` | Linux/Wayland | _none_ | Generic Wayland input falls back to a structured `unsupported_capability` error when neither helper tool is installed | Not applicable | Keep the actionable diagnostic in sync with the helper-tool detection in `wayland_input::detect_backend` | `bd-408572` |
 | `list-elements` | Linux/Wayland | _none_ | AT-SPI over D-Bus (`AT_SPI_BUS_ADDRESS` or `org.a11y.Bus.GetAddress`) for semantic element discovery; falls back to compositor target roots when unavailable | Self-contained with platform accessibility service | Keep the platform contract documented and validate against real Wayland applications that publish AT-SPI metadata | `bd-f22b95` |
 | `run` | Windows 11 | _none_ | Native Win32 focus transfer plus keyboard/mouse injection inside the Tendril binary | Self-contained | Continue hardening the embedded input backend and smoke coverage | `bd-a3357b` |
-| `listen` | macOS | `afrecord` | CoreAudio-backed WAV capture; ships with the OS | Documented platform prerequisite | Replace with a native CoreAudio binding once the cross-platform listen surface stabilizes | `bd-d7c2f0` |
-| `listen` | Linux/PipeWire | `pw-record` | WAV capture against `@DEFAULT_MONITOR@` / `@DEFAULT_SOURCE@` with a sample-count limit so the recorder exits on its own | Documented backend prerequisite | Embed a PipeWire client to remove the subprocess boundary | `bd-d7c2f0` |
-| `listen` | Linux/PulseAudio | `parecord` | WAV capture against `@DEFAULT_MONITOR@` / `@DEFAULT_SOURCE@`; also used as a fallback when `pw-record` is missing on PipeWire hosts | Documented backend prerequisite | Embed a PulseAudio/PipeWire client to remove the subprocess boundary | `bd-d7c2f0` |
-| `listen` | * (recorder cleanup) | `kill` | Sent as `kill -TERM` to long-running recorders so they finalize the WAV header before exit (used only by the `parecord` path; `pw-record` exits on its own) | Documented platform prerequisite | Switch to in-process signal delivery once the workspace permits scoped `unsafe_code` for libc::kill | `bd-d7c2f0` |
-| `listen` | Windows / unknown | _none_ | No real capture is wired; the JSON envelope reports `status = "probe_only"` with diagnostics | Not applicable | Wire WASAPI loopback/capture once a self-contained Rust path is selected | `bd-d7c2f0` |
-| `permissions --request` | macOS | `open` | Opens the System Settings Privacy pane deep links (Screen Recording / Accessibility / Microphone) during the opt-in TCC request flow; the same flow also reuses `osascript` (Accessibility prompt via `AXIsProcessTrustedWithOptions`) and `screencapture` (Screen Recording registration probe) | Documented platform prerequisite; opt-in and never fired for headless/daemon callers | Replace with native TCC request bindings once the workspace permits a scoped, feature-gated FFI module (`bd-5110d9`) | `bd-28c0f6` |
+| `permissions --request` | macOS | `open` | Opens the System Settings Privacy pane deep links (Screen Recording / Accessibility) during the opt-in TCC request flow; the same flow also reuses `osascript` (Accessibility prompt via `AXIsProcessTrustedWithOptions`) and `screencapture` (Screen Recording registration probe) | Documented platform prerequisite; opt-in and never fired for headless/daemon callers | Replace with native TCC request bindings once the workspace permits a scoped, feature-gated FFI module (`bd-5110d9`) | `bd-28c0f6` |
 
 ## Classification summary
 

@@ -23,5 +23,4 @@ The structured response includes:
 ## Notes
 
 - Window and display targets are included by default.
-- Audio sources are represented in the model but are not yet included in the default discovery output.
 - Permission issues are returned as structured errors rather than opaque text when `--json` is enabled.

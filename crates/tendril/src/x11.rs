@@ -99,7 +99,7 @@ pub(crate) fn execute_input(
     x11_display: Option<&str>,
     request: &InputRequest,
 ) -> Result<InputOutcome, TendrilError> {
-    let context = AdapterContext::linux(crate::platform::DesktopSession::X11, None)
+    let context = AdapterContext::linux(crate::platform::DesktopSession::X11)
         .with_x11_display(x11_display.map(str::to_owned));
     let connection = X11Connection::connect(&context, AdapterOperation::InputControl)
         .map_err(TendrilError::from)?;

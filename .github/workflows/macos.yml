@@ -3,7 +3,7 @@ name: macos
 # Per-change native macOS validation for Tendril (bd-608e6d).
 #
 # tendril claims first-class macOS support (macOS-specific code in
-# camera.rs/listen.rs/platform.rs + the elements.rs JXA path, plus macOS release
+# camera.rs/platform.rs + the elements.rs JXA path, plus macOS release
 # artifacts from tag-release.yml), but ci.yml only runs `nix flake check` on the
 # x86_64-linux NixOS runners and windows.yml (bd-c6909f) only covers Windows.
 # The only macOS build was tag-release.yml's `build-macos`, which runs solely on

@@ -177,13 +177,13 @@
 <dt>Stateless</dt><dd>No daemon, session or hidden store. An agent can call it from anywhere, in parallel with others, and a crash leaves nothing behind. Where a stored target would help, <code class="nb">tendril alias</code> writes a shell function instead.</dd>
 <dt>Typed, everywhere</dt><dd>The command line and the MCP server share one typed surface and the same JSON envelopes, so an agent gets identical results either way.</dd>
 <dt>Careful with a shared desktop</dt><dd>Input is serialised by a host-wide lock, focus is restored after each run, and inputs that look like commands are refused rather than typed into the focused window.</dd>
-<dt>Honest about platforms</dt><dd>Where a backend is missing, results say so: a probe-only audio capture, a skipped focus restore or a fallback element tree is reported in the envelope, not hidden.</dd>
+<dt>Honest about platforms</dt><dd>Where a backend is missing, results say so: a skipped focus restore or a fallback element tree is reported in the envelope, not hidden.</dd>
 <dt>Anywhere</dt><dd>The same invocation runs on a remote host over SSH, on the Windows host from WSL, or against an Android phone over ADB.</dd>
 </dl>
 
 <h2 id="pages">Where to go</h2>
 <ul class="routes">
-<li><a href="guide.html"><b>Guide</b><span>List, capture and coordinates, semantic elements, the run language, focus, audio and aliases.</span></a></li>
+<li><a href="guide.html"><b>Guide</b><span>List, capture and coordinates, semantic elements, the run language, focus and aliases.</span></a></li>
 <li><a href="platforms.html"><b>Platforms</b><span>X11 and Wayland, macOS, Windows, Android, SSH and WSL, and a disposable headless desktop.</span></a></li>
 <li><a href="agents.html"><b>Agents</b><span>MCP tools, envelopes and errors, the execution lock and the safety guards.</span></a></li>
 <li><a href="reference.html"><b>Reference</b><span>Commands and flags, every run action, configuration and environment.</span></a></li>
