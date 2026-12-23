@@ -2346,22 +2346,26 @@ fn dispatch_macos_action(
     action_index: usize,
     label: &str,
 ) -> Result<(), TendrilError> {
+    let run = |script: &str| {
+        run_macos_osascript_jxa_for_input(script, "dispatch", Some(action_index), Some(label))
+    };
+    let post = |script: &str| run(&macos_delivered(script));
     match action {
         InputAction::KeyTap { key } => {
             let script = macos_key_jxa_script(key, Some(true), Some(true))?;
-            run_macos_osascript_jxa_for_input(&script, "dispatch", Some(action_index), Some(label))
+            post(&script)
         }
         InputAction::Hold { modifier } => {
             let script = macos_modifier_jxa_script(*modifier, true)?;
-            run_macos_osascript_jxa_for_input(&script, "dispatch", Some(action_index), Some(label))
+            post(&script)
         }
         InputAction::Release { modifier } => {
             let script = macos_modifier_jxa_script(*modifier, false)?;
-            run_macos_osascript_jxa_for_input(&script, "dispatch", Some(action_index), Some(label))
+            post(&script)
         }
         InputAction::Send { text } => {
             let script = macos_text_jxa_script(text);
-            run_macos_osascript_jxa_for_input(&script, "dispatch", Some(action_index), Some(label))
+            run(&script)
         }
         InputAction::Wait { duration_ms } => {
             std::thread::sleep(Duration::from_millis(*duration_ms));
@@ -2370,29 +2374,29 @@ fn dispatch_macos_action(
         InputAction::Click { button, x, y } => {
             let (absolute_x, absolute_y) = relative_point_to_absolute(&request.bounds, *x, *y);
             let script = macos_mouse_jxa_script(*button, absolute_x, absolute_y, None);
-            run_macos_osascript_jxa_for_input(&script, "dispatch", Some(action_index), Some(label))
+            post(&script)
         }
         InputAction::PointerMove { x, y } => {
             let (absolute_x, absolute_y) = relative_point_to_absolute(&request.bounds, *x, *y);
             let script = macos_pointer_move_jxa_script(absolute_x, absolute_y);
-            run_macos_osascript_jxa_for_input(&script, "dispatch", Some(action_index), Some(label))
+            post(&script)
         }
         InputAction::DoubleClick { x, y } => {
             let (absolute_x, absolute_y) = relative_point_to_absolute(&request.bounds, *x, *y);
             let script = macos_double_click_jxa_script(MouseButton::Left, absolute_x, absolute_y);
-            run_macos_osascript_jxa_for_input(&script, "dispatch", Some(action_index), Some(label))
+            post(&script)
         }
         InputAction::Drag { x0, y0, x1, y1 } => {
             let (start_x, start_y) = relative_point_to_absolute(&request.bounds, *x0, *y0);
             let (end_x, end_y) = relative_point_to_absolute(&request.bounds, *x1, *y1);
             let script =
                 macos_mouse_jxa_script(MouseButton::Left, start_x, start_y, Some((end_x, end_y)));
-            run_macos_osascript_jxa_for_input(&script, "dispatch", Some(action_index), Some(label))
+            post(&script)
         }
         InputAction::Scroll { x, y, dy } => {
             let (absolute_x, absolute_y) = relative_point_to_absolute(&request.bounds, *x, *y);
             let script = macos_scroll_jxa_script(absolute_x, absolute_y, *dy);
-            run_macos_osascript_jxa_for_input(&script, "dispatch", Some(action_index), Some(label))
+            post(&script)
         }
         InputAction::ElementClick { .. } | InputAction::Fill { .. } => Err(input_execution_error(
             "unresolved_control_action",
@@ -3001,6 +3005,14 @@ impl OsaLanguage {
     }
 }
 
+/// Keeps a script that posts events alive until they have left it.
+///
+/// `CGEventPost` returns before the window server has the event, and one still on its way is lost
+/// when its process ends. On GitHub's Macs that was 6 of 314 Cmd+A, and none of 314 with this.
+fn macos_delivered(script: &str) -> String {
+    format!("ObjC.import('Foundation');\n{script}\n$.NSThread.sleepForTimeInterval(0.05);\n")
+}
+
 fn macos_modifier_jxa_script(modifier: ModifierKey, down: bool) -> Result<String, TendrilError> {
     let key_code = macos_key_code(match modifier {
         ModifierKey::Ctrl => "ctrl",
@@ -3481,8 +3493,8 @@ mod tests {
         WaylandCaptureBackendError, WindowsAdapter, WindowsRuntimeBackend,
         capture_wayland_target_with_grim, crop_wayland_portal_capture_to_target,
         detect_linux_session, execute_windows_input_with_runtime, is_macos_input_permission_error,
-        javascript_string_literal, macos_accessibility_prompt_jxa, macos_double_click_jxa_script,
-        macos_focus_pid_jxa_script, macos_focus_window_jxa_script,
+        javascript_string_literal, macos_accessibility_prompt_jxa, macos_delivered,
+        macos_double_click_jxa_script, macos_focus_pid_jxa_script, macos_focus_window_jxa_script,
         macos_permission_persistence_note, macos_permission_request_plans, macos_scroll_jxa_script,
         macos_settings_pane_url, macos_text_jxa_script, probe_to_state,
         wayland_capture_program_on_path, wayland_portal_attempt_timeout, wayland_workspace_origin,
@@ -3942,6 +3954,14 @@ mod tests {
         assert!(text_script.contains("System Events"));
         assert!(!focus_script.contains("swift"));
         assert!(!text_script.contains("swift"));
+    }
+
+    #[test]
+    fn macos_event_scripts_stay_until_their_events_have_left() {
+        let script = macos_delivered(&macos_scroll_jxa_script(120, 240, 7));
+        let posted = script.find("$.CGEventPost(").expect("posts an event");
+        let stays = script.find("sleepForTimeInterval").expect("stays");
+        assert!(posted < stays, "{script}");
     }
 
     #[test]
