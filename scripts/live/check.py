@@ -16,6 +16,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 TENDRIL = os.environ.get("TENDRIL", "tendril")
@@ -90,6 +91,15 @@ def open_form() -> tuple[subprocess.Popen, str]:
     raise SystemExit(f"the form did not open: {json.dumps(data('list'), indent=2)}")
 
 
+def until(what: str, is_so: Callable[[], object]) -> None:
+    """Wait for something, however slow the machine is."""
+    for _ in range(100):
+        if is_so():
+            return
+        time.sleep(0.1)
+    raise SystemExit(f"this did not happen: {what}")
+
+
 class Window:
     def __init__(self, window: str) -> None:
         self.id = window
@@ -115,11 +125,20 @@ class Window:
     def refused(self, actions: str) -> dict:
         return refusal("--window", self.id, "run", actions)
 
+    def still(self) -> dict:
+        """Come to the front and let every glow fade: run until a run changes nothing."""
+        for place in range(5, 17):
+            seen = self.run(f"move({place},{place})")
+            if not seen["changed"]:
+                break
+        return seen
+
     def says(self, text: str) -> bool:
         return any(c["name"] == text for c in self.controls())
 
 
 def pictures(window: Window) -> None:
+    window.still()
     data("--window", window.id, "capture", *FULL, "-o", str(OUT / "before.png"))
     filled = window.run(
         'fill("Trail", "Ridge loop"), fill("Distance", "14 km"), fill("Notes", "Fog lifted at the saddle")',
@@ -129,8 +148,7 @@ def pictures(window: Window) -> None:
     expect("the commands print no base64", "image_base64" not in filled["picture"], filled["picture"])
     expect("the picture is in the file", (OUT / "filled.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n")
 
-    window.run("move(5,5)")  # let a glow fade
-    nothing = window.run("move(6,6)")
+    nothing = window.still()
     expect("nothing changed, and it says so", nothing["summary"] == "Nothing changed.", nothing)
 
 
@@ -154,8 +172,8 @@ def mcp_pictures(window: Window) -> None:
     (OUT / "saved.png").write_bytes(base64.b64decode(saved["content"][1]["data"]))
     expect("the form saved what was typed", window.says("Saved Ridge loop"), window.controls())
 
-    client.call("run", window=window.id, input_definition="move(5,5)")  # the button's glow fades
-    nothing = client.call("run", window=window.id, input_definition="move(6,6)")
+    window.still()
+    nothing = client.call("run", window=window.id, input_definition="move(4,4)")
     expect("no picture when nothing changed", len(nothing["content"]) == 1, nothing["structuredContent"])
 
     refused = client.call("run", window=window.id, input_definition='click("Sav")')
@@ -165,12 +183,12 @@ def mcp_pictures(window: Window) -> None:
 
 
 def names(form: subprocess.Popen, window: Window) -> None:
-    window.run('fill("Trail", "Lake path"), click("save", button)')
+    window.run('fill("Trail", "Lake path")\nclick("save", button)')
     expect("fill replaces what was there", window.says("Saved Lake path"), window.controls())
 
     save = window.control("Save")
     form.send_signal(signal.SIGUSR1)
-    time.sleep(0.5)
+    until("Discard appears", lambda: window.says("Discard"))
     discard = window.control("Discard")
     expect("Discard is where Save was", abs(window.middle(discard)[0] - window.middle(save)[0]) < 30, discard)
     window.run(f'fill("Trail", "Old mill"), click({save["id"]})')
@@ -183,7 +201,7 @@ def names(form: subprocess.Popen, window: Window) -> None:
     expect("the id of a button that has gone is refused", gone["code"] == "control_changed", gone)
 
     form.send_signal(signal.SIGUSR2)
-    time.sleep(0.5)
+    until("a second Save appears", lambda: sum(c["name"] == "Save" for c in window.controls()) == 2)
     two = window.refused('fill("Trail", "Quarry"), click("Save")')
     expect("two of a name are refused, with both", two["code"] == "control_ambiguous" and len(two["details"]["found"]) == 2, two)
     window.run('fill("Trail", "Quarry"), send("!")')
@@ -192,7 +210,7 @@ def names(form: subprocess.Popen, window: Window) -> None:
     print(two["message"])
 
     form.send_signal(signal.SIGHUP)
-    time.sleep(1)
+    until("Old log opens", lambda: any("Old log" in (t.get("title"), t.get("name")) for t in data("list")["targets"]))
     window.run('fill("Trail", "Birch steps")', *FULL, "-o", str(OUT / "from-under.png"))
     trail = window.control("Trail", "text", "textfield")
     expect("a window under another of its program is brought up and used", trail["value"] == "Birch steps", window.controls())

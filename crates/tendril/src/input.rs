@@ -763,6 +763,14 @@ fn split_top_level(input: &str) -> Result<Vec<&str>, TendrilError> {
                 )
                 .with_detail_entry("offset", json!(index)));
             }
+            // A new line ends an action too. After a comma, or on its own, it is only space.
+            '\n' if depth == 0 => {
+                let part = input[start..index].trim();
+                if !part.is_empty() {
+                    parts.push(part);
+                }
+                start = index + 1;
+            }
             ',' if depth == 0 => {
                 let part = input[start..index].trim();
                 if part.is_empty() {
@@ -1261,10 +1269,18 @@ fn parse_quoted_string(
             continue;
         }
 
-        if character == '\\' {
-            escape = true;
-        } else {
-            result.push(character);
+        match character {
+            '\\' => escape = true,
+            // Two actions without anything between them would be typed as one long text.
+            '"' => {
+                return Err(dsl_error(
+                    "the text ends before the action does; put a comma or a new line between actions, and write `\\\"` for a quote inside a text",
+                    Some(action_index),
+                    Some(segment),
+                    Some("parse"),
+                ));
+            }
+            _ => result.push(character),
         }
     }
 
@@ -1812,6 +1828,37 @@ mod tests {
                     "expected `{detail_key}` in details for `{sequence}`"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_new_line_separates_actions_as_a_comma_does() {
+        let expected = parse_dsl_sequence(r#"fill("Trail", "Heron loop"), click("Save")"#)
+            .expect("commas should parse");
+        for sequence in [
+            "fill(\"Trail\", \"Heron loop\")\nclick(\"Save\")",
+            "fill(\"Trail\", \"Heron loop\"),\r\n\n  click(\"Save\")\n",
+        ] {
+            assert_eq!(parse_dsl_sequence(sequence).expect(sequence), expected);
+        }
+        assert_eq!(
+            parse_dsl_sequence("send(\"one\ntwo\")").expect("a text may have lines"),
+            vec![InputAction::Send {
+                text: "one\ntwo".to_owned()
+            }]
+        );
+    }
+
+    #[test]
+    fn two_actions_with_nothing_between_them_are_never_typed() {
+        for sequence in [
+            r#"fill("Trail", "Heron loop") click("Save")"#,
+            r#"send("one") send("two")"#,
+            r#"click("Save") click("Close")"#,
+            r#"send("say "hi" to them")"#,
+        ] {
+            let error = parse_dsl_sequence(sequence).expect_err(sequence);
+            assert_eq!(error.code(), "invalid_run_input", "{sequence}");
         }
     }
 
