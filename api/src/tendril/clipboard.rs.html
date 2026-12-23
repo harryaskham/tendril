@@ -926,84 +926,83 @@
 <a href=#926 id=926 data-nosnippet>926</a>        AdapterInfo::from_context(<span class="kw-2">&amp;</span>AdapterContext {
 <a href=#927 id=927 data-nosnippet>927</a>            platform: PlatformKind::Linux,
 <a href=#928 id=928 data-nosnippet>928</a>            session: DesktopSession::X11,
-<a href=#929 id=929 data-nosnippet>929</a>            audio_backend: <span class="prelude-val">None</span>,
-<a href=#930 id=930 data-nosnippet>930</a>            x11_display: <span class="prelude-val">None</span>,
-<a href=#931 id=931 data-nosnippet>931</a>        })
-<a href=#932 id=932 data-nosnippet>932</a>    }
-<a href=#933 id=933 data-nosnippet>933</a>
-<a href=#934 id=934 data-nosnippet>934</a>    <span class="attr">#[test]
-<a href=#935 id=935 data-nosnippet>935</a>    </span><span class="kw">fn </span>renders_clipboard_get_human_with_and_without_notes() {
-<a href=#936 id=936 data-nosnippet>936</a>        <span class="kw">let </span>base = ClipboardGetOutput {
-<a href=#937 id=937 data-nosnippet>937</a>            adapter: sample_adapter(),
-<a href=#938 id=938 data-nosnippet>938</a>            selection: ClipboardSelection::Clipboard,
-<a href=#939 id=939 data-nosnippet>939</a>            text: <span class="string">"hello"</span>.to_owned(),
-<a href=#940 id=940 data-nosnippet>940</a>            text_len: <span class="number">5</span>,
-<a href=#941 id=941 data-nosnippet>941</a>            notes: Vec::new(),
-<a href=#942 id=942 data-nosnippet>942</a>        };
-<a href=#943 id=943 data-nosnippet>943</a>        <span class="kw">let </span>rendered = render_clipboard_get_human(<span class="kw-2">&amp;</span>base);
-<a href=#944 id=944 data-nosnippet>944</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"clipboard selection: Clipboard"</span>));
-<a href=#945 id=945 data-nosnippet>945</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"platform: Linux / X11"</span>));
-<a href=#946 id=946 data-nosnippet>946</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"text_len: 5"</span>));
-<a href=#947 id=947 data-nosnippet>947</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"text: hello"</span>));
-<a href=#948 id=948 data-nosnippet>948</a>        <span class="macro">assert!</span>(
-<a href=#949 id=949 data-nosnippet>949</a>            rendered.contains(<span class="string">"notes: none"</span>),
-<a href=#950 id=950 data-nosnippet>950</a>            <span class="string">"empty notes should render as none, got:\n{rendered}"
-<a href=#951 id=951 data-nosnippet>951</a>        </span>);
-<a href=#952 id=952 data-nosnippet>952</a>
-<a href=#953 id=953 data-nosnippet>953</a>        <span class="kw">let </span>with_notes = ClipboardGetOutput {
-<a href=#954 id=954 data-nosnippet>954</a>            notes: <span class="macro">vec!</span>[<span class="string">"first"</span>.to_owned(), <span class="string">"second"</span>.to_owned()],
-<a href=#955 id=955 data-nosnippet>955</a>            ..base
-<a href=#956 id=956 data-nosnippet>956</a>        };
-<a href=#957 id=957 data-nosnippet>957</a>        <span class="kw">let </span>rendered = render_clipboard_get_human(<span class="kw-2">&amp;</span>with_notes);
-<a href=#958 id=958 data-nosnippet>958</a>        <span class="macro">assert!</span>(
-<a href=#959 id=959 data-nosnippet>959</a>            rendered.contains(<span class="string">"notes: first second"</span>),
-<a href=#960 id=960 data-nosnippet>960</a>            <span class="string">"populated notes should be space-joined, got:\n{rendered}"
-<a href=#961 id=961 data-nosnippet>961</a>        </span>);
-<a href=#962 id=962 data-nosnippet>962</a>    }
-<a href=#963 id=963 data-nosnippet>963</a>
-<a href=#964 id=964 data-nosnippet>964</a>    <span class="attr">#[test]
-<a href=#965 id=965 data-nosnippet>965</a>    </span><span class="kw">fn </span>renders_clipboard_set_human_with_and_without_notes() {
-<a href=#966 id=966 data-nosnippet>966</a>        <span class="kw">let </span>base = ClipboardSetOutput {
-<a href=#967 id=967 data-nosnippet>967</a>            adapter: sample_adapter(),
-<a href=#968 id=968 data-nosnippet>968</a>            selection: ClipboardSelection::Primary,
-<a href=#969 id=969 data-nosnippet>969</a>            text_len: <span class="number">12</span>,
-<a href=#970 id=970 data-nosnippet>970</a>            serve_ms: <span class="number">250</span>,
-<a href=#971 id=971 data-nosnippet>971</a>            served_requests: <span class="number">3</span>,
-<a href=#972 id=972 data-nosnippet>972</a>            notes: Vec::new(),
-<a href=#973 id=973 data-nosnippet>973</a>        };
-<a href=#974 id=974 data-nosnippet>974</a>        <span class="kw">let </span>rendered = render_clipboard_set_human(<span class="kw-2">&amp;</span>base);
-<a href=#975 id=975 data-nosnippet>975</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"clipboard selection: Primary"</span>));
-<a href=#976 id=976 data-nosnippet>976</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"platform: Linux / X11"</span>));
-<a href=#977 id=977 data-nosnippet>977</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"text_len: 12"</span>));
-<a href=#978 id=978 data-nosnippet>978</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"serve_ms: 250"</span>));
-<a href=#979 id=979 data-nosnippet>979</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"served_requests: 3"</span>));
-<a href=#980 id=980 data-nosnippet>980</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"notes: none"</span>));
-<a href=#981 id=981 data-nosnippet>981</a>
-<a href=#982 id=982 data-nosnippet>982</a>        <span class="kw">let </span>with_notes = ClipboardSetOutput {
-<a href=#983 id=983 data-nosnippet>983</a>            notes: <span class="macro">vec!</span>[<span class="string">"served"</span>.to_owned(), <span class="string">"timeout"</span>.to_owned()],
-<a href=#984 id=984 data-nosnippet>984</a>            ..base
-<a href=#985 id=985 data-nosnippet>985</a>        };
-<a href=#986 id=986 data-nosnippet>986</a>        <span class="kw">let </span>rendered = render_clipboard_set_human(<span class="kw-2">&amp;</span>with_notes);
-<a href=#987 id=987 data-nosnippet>987</a>        <span class="macro">assert!</span>(
-<a href=#988 id=988 data-nosnippet>988</a>            rendered.contains(<span class="string">"notes: served timeout"</span>),
-<a href=#989 id=989 data-nosnippet>989</a>            <span class="string">"populated notes should be space-joined, got:\n{rendered}"
-<a href=#990 id=990 data-nosnippet>990</a>        </span>);
-<a href=#991 id=991 data-nosnippet>991</a>    }
-<a href=#992 id=992 data-nosnippet>992</a>
-<a href=#993 id=993 data-nosnippet>993</a>    <span class="attr">#[test]
-<a href=#994 id=994 data-nosnippet>994</a>    </span><span class="kw">fn </span>clipboard_supported_only_on_linux_x11() {
-<a href=#995 id=995 data-nosnippet>995</a>        ensure_x11_clipboard_supported(<span class="kw-2">&amp;</span>AdapterContext::linux(DesktopSession::X11, <span class="prelude-val">None</span>))
-<a href=#996 id=996 data-nosnippet>996</a>            .expect(<span class="string">"linux/x11 should be supported"</span>);
-<a href=#997 id=997 data-nosnippet>997</a>
-<a href=#998 id=998 data-nosnippet>998</a>        <span class="kw">for </span>context <span class="kw">in </span>[
-<a href=#999 id=999 data-nosnippet>999</a>            AdapterContext::linux(DesktopSession::Wayland, <span class="prelude-val">None</span>),
-<a href=#1000 id=1000 data-nosnippet>1000</a>            AdapterContext::macos(),
-<a href=#1001 id=1001 data-nosnippet>1001</a>            AdapterContext::windows11(),
-<a href=#1002 id=1002 data-nosnippet>1002</a>        ] {
-<a href=#1003 id=1003 data-nosnippet>1003</a>            <span class="kw">let </span>err = ensure_x11_clipboard_supported(<span class="kw-2">&amp;</span>context)
-<a href=#1004 id=1004 data-nosnippet>1004</a>                .expect_err(<span class="string">"non linux/x11 should be unsupported"</span>);
-<a href=#1005 id=1005 data-nosnippet>1005</a>            <span class="macro">assert_eq!</span>(err.code(), <span class="string">"clipboard_not_supported"</span>);
-<a href=#1006 id=1006 data-nosnippet>1006</a>        }
-<a href=#1007 id=1007 data-nosnippet>1007</a>    }
-<a href=#1008 id=1008 data-nosnippet>1008</a>}
+<a href=#929 id=929 data-nosnippet>929</a>            x11_display: <span class="prelude-val">None</span>,
+<a href=#930 id=930 data-nosnippet>930</a>        })
+<a href=#931 id=931 data-nosnippet>931</a>    }
+<a href=#932 id=932 data-nosnippet>932</a>
+<a href=#933 id=933 data-nosnippet>933</a>    <span class="attr">#[test]
+<a href=#934 id=934 data-nosnippet>934</a>    </span><span class="kw">fn </span>renders_clipboard_get_human_with_and_without_notes() {
+<a href=#935 id=935 data-nosnippet>935</a>        <span class="kw">let </span>base = ClipboardGetOutput {
+<a href=#936 id=936 data-nosnippet>936</a>            adapter: sample_adapter(),
+<a href=#937 id=937 data-nosnippet>937</a>            selection: ClipboardSelection::Clipboard,
+<a href=#938 id=938 data-nosnippet>938</a>            text: <span class="string">"hello"</span>.to_owned(),
+<a href=#939 id=939 data-nosnippet>939</a>            text_len: <span class="number">5</span>,
+<a href=#940 id=940 data-nosnippet>940</a>            notes: Vec::new(),
+<a href=#941 id=941 data-nosnippet>941</a>        };
+<a href=#942 id=942 data-nosnippet>942</a>        <span class="kw">let </span>rendered = render_clipboard_get_human(<span class="kw-2">&amp;</span>base);
+<a href=#943 id=943 data-nosnippet>943</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"clipboard selection: Clipboard"</span>));
+<a href=#944 id=944 data-nosnippet>944</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"platform: Linux / X11"</span>));
+<a href=#945 id=945 data-nosnippet>945</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"text_len: 5"</span>));
+<a href=#946 id=946 data-nosnippet>946</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"text: hello"</span>));
+<a href=#947 id=947 data-nosnippet>947</a>        <span class="macro">assert!</span>(
+<a href=#948 id=948 data-nosnippet>948</a>            rendered.contains(<span class="string">"notes: none"</span>),
+<a href=#949 id=949 data-nosnippet>949</a>            <span class="string">"empty notes should render as none, got:\n{rendered}"
+<a href=#950 id=950 data-nosnippet>950</a>        </span>);
+<a href=#951 id=951 data-nosnippet>951</a>
+<a href=#952 id=952 data-nosnippet>952</a>        <span class="kw">let </span>with_notes = ClipboardGetOutput {
+<a href=#953 id=953 data-nosnippet>953</a>            notes: <span class="macro">vec!</span>[<span class="string">"first"</span>.to_owned(), <span class="string">"second"</span>.to_owned()],
+<a href=#954 id=954 data-nosnippet>954</a>            ..base
+<a href=#955 id=955 data-nosnippet>955</a>        };
+<a href=#956 id=956 data-nosnippet>956</a>        <span class="kw">let </span>rendered = render_clipboard_get_human(<span class="kw-2">&amp;</span>with_notes);
+<a href=#957 id=957 data-nosnippet>957</a>        <span class="macro">assert!</span>(
+<a href=#958 id=958 data-nosnippet>958</a>            rendered.contains(<span class="string">"notes: first second"</span>),
+<a href=#959 id=959 data-nosnippet>959</a>            <span class="string">"populated notes should be space-joined, got:\n{rendered}"
+<a href=#960 id=960 data-nosnippet>960</a>        </span>);
+<a href=#961 id=961 data-nosnippet>961</a>    }
+<a href=#962 id=962 data-nosnippet>962</a>
+<a href=#963 id=963 data-nosnippet>963</a>    <span class="attr">#[test]
+<a href=#964 id=964 data-nosnippet>964</a>    </span><span class="kw">fn </span>renders_clipboard_set_human_with_and_without_notes() {
+<a href=#965 id=965 data-nosnippet>965</a>        <span class="kw">let </span>base = ClipboardSetOutput {
+<a href=#966 id=966 data-nosnippet>966</a>            adapter: sample_adapter(),
+<a href=#967 id=967 data-nosnippet>967</a>            selection: ClipboardSelection::Primary,
+<a href=#968 id=968 data-nosnippet>968</a>            text_len: <span class="number">12</span>,
+<a href=#969 id=969 data-nosnippet>969</a>            serve_ms: <span class="number">250</span>,
+<a href=#970 id=970 data-nosnippet>970</a>            served_requests: <span class="number">3</span>,
+<a href=#971 id=971 data-nosnippet>971</a>            notes: Vec::new(),
+<a href=#972 id=972 data-nosnippet>972</a>        };
+<a href=#973 id=973 data-nosnippet>973</a>        <span class="kw">let </span>rendered = render_clipboard_set_human(<span class="kw-2">&amp;</span>base);
+<a href=#974 id=974 data-nosnippet>974</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"clipboard selection: Primary"</span>));
+<a href=#975 id=975 data-nosnippet>975</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"platform: Linux / X11"</span>));
+<a href=#976 id=976 data-nosnippet>976</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"text_len: 12"</span>));
+<a href=#977 id=977 data-nosnippet>977</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"serve_ms: 250"</span>));
+<a href=#978 id=978 data-nosnippet>978</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"served_requests: 3"</span>));
+<a href=#979 id=979 data-nosnippet>979</a>        <span class="macro">assert!</span>(rendered.contains(<span class="string">"notes: none"</span>));
+<a href=#980 id=980 data-nosnippet>980</a>
+<a href=#981 id=981 data-nosnippet>981</a>        <span class="kw">let </span>with_notes = ClipboardSetOutput {
+<a href=#982 id=982 data-nosnippet>982</a>            notes: <span class="macro">vec!</span>[<span class="string">"served"</span>.to_owned(), <span class="string">"timeout"</span>.to_owned()],
+<a href=#983 id=983 data-nosnippet>983</a>            ..base
+<a href=#984 id=984 data-nosnippet>984</a>        };
+<a href=#985 id=985 data-nosnippet>985</a>        <span class="kw">let </span>rendered = render_clipboard_set_human(<span class="kw-2">&amp;</span>with_notes);
+<a href=#986 id=986 data-nosnippet>986</a>        <span class="macro">assert!</span>(
+<a href=#987 id=987 data-nosnippet>987</a>            rendered.contains(<span class="string">"notes: served timeout"</span>),
+<a href=#988 id=988 data-nosnippet>988</a>            <span class="string">"populated notes should be space-joined, got:\n{rendered}"
+<a href=#989 id=989 data-nosnippet>989</a>        </span>);
+<a href=#990 id=990 data-nosnippet>990</a>    }
+<a href=#991 id=991 data-nosnippet>991</a>
+<a href=#992 id=992 data-nosnippet>992</a>    <span class="attr">#[test]
+<a href=#993 id=993 data-nosnippet>993</a>    </span><span class="kw">fn </span>clipboard_supported_only_on_linux_x11() {
+<a href=#994 id=994 data-nosnippet>994</a>        ensure_x11_clipboard_supported(<span class="kw-2">&amp;</span>AdapterContext::linux(DesktopSession::X11))
+<a href=#995 id=995 data-nosnippet>995</a>            .expect(<span class="string">"linux/x11 should be supported"</span>);
+<a href=#996 id=996 data-nosnippet>996</a>
+<a href=#997 id=997 data-nosnippet>997</a>        <span class="kw">for </span>context <span class="kw">in </span>[
+<a href=#998 id=998 data-nosnippet>998</a>            AdapterContext::linux(DesktopSession::Wayland),
+<a href=#999 id=999 data-nosnippet>999</a>            AdapterContext::macos(),
+<a href=#1000 id=1000 data-nosnippet>1000</a>            AdapterContext::windows11(),
+<a href=#1001 id=1001 data-nosnippet>1001</a>        ] {
+<a href=#1002 id=1002 data-nosnippet>1002</a>            <span class="kw">let </span>err = ensure_x11_clipboard_supported(<span class="kw-2">&amp;</span>context)
+<a href=#1003 id=1003 data-nosnippet>1003</a>                .expect_err(<span class="string">"non linux/x11 should be unsupported"</span>);
+<a href=#1004 id=1004 data-nosnippet>1004</a>            <span class="macro">assert_eq!</span>(err.code(), <span class="string">"clipboard_not_supported"</span>);
+<a href=#1005 id=1005 data-nosnippet>1005</a>        }
+<a href=#1006 id=1006 data-nosnippet>1006</a>    }
+<a href=#1007 id=1007 data-nosnippet>1007</a>}
 </code></pre></div></section></main></body></html>

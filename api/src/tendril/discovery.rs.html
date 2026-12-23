@@ -1552,7 +1552,7 @@
 <a href=#1552 id=1552 data-nosnippet>1552</a>    <span class="attr">#[test]
 <a href=#1553 id=1553 data-nosnippet>1553</a>    </span><span class="kw">fn </span>wayland_backend_error_describes_supported_matrices_without_grim_requirement() {
 <a href=#1554 id=1554 data-nosnippet>1554</a>        <span class="kw">let </span>error =
-<a href=#1555 id=1555 data-nosnippet>1555</a>            wayland_discovery_backend_error(<span class="kw-2">&amp;</span>AdapterContext::linux(DesktopSession::Wayland, <span class="prelude-val">None</span>));
+<a href=#1555 id=1555 data-nosnippet>1555</a>            wayland_discovery_backend_error(<span class="kw-2">&amp;</span>AdapterContext::linux(DesktopSession::Wayland));
 <a href=#1556 id=1556 data-nosnippet>1556</a>
 <a href=#1557 id=1557 data-nosnippet>1557</a>        <span class="kw">match </span>error {
 <a href=#1558 id=1558 data-nosnippet>1558</a>            PlatformAdapterError::UnsupportedCapability(capability) =&gt; {

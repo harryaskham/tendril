@@ -58,17 +58,17 @@
 <tr><td>Android</td><td>ADB</td><td><code class="nb">screencap</code></td><td><code class="nb">input</code></td><td>UIAutomator</td></tr>
 </tbody>
 </table></div>
-<p>"Native" means inside the binary, with no subprocess. Cameras use <code class="nb">ffmpeg</code> everywhere: AVFoundation on macOS, V4L2 on Linux, DirectShow on Windows. Audio uses <code class="nb">pw-record</code> or <code class="nb">parecord</code> on Linux and <code class="nb">afrecord</code> on macOS; on Windows it is probe-only for now. When no input helper is installed on Wayland, <code class="nb">run</code> fails with a structured <code class="nb">unsupported_capability</code> error rather than doing nothing.</p>
+<p>"Native" means inside the binary, with no subprocess. Cameras use <code class="nb">ffmpeg</code> everywhere: AVFoundation on macOS, V4L2 on Linux, DirectShow on Windows. When no input helper is installed on Wayland, <code class="nb">run</code> fails with a structured <code class="nb">unsupported_capability</code> error rather than doing nothing.</p>
 
 <h2 id="linux">Linux</h2>
 <p>On X11 everything is built in: discovery through XRandR and EWMH, capture, and focus, keyboard and pointer through XTest. Wayland has no single portable path, so Tendril uses each compositor's own tools for discovery and the desktop portal for screenshots, and documents the supported combinations. Input on Wayland goes through <code class="nb">ydotool</code> (which needs its daemon) or, for keys only, <code class="nb">wtype</code>.</p>
 
 <h2 id="macos">macOS</h2>
-<p>macOS gates screen capture, input, microphone and camera behind permissions. <code class="nb">tendril permissions</code> reports all four with remediation steps and changes nothing; <code class="nb">--request</code>, in a foreground session, shows the system prompts and opens the right System Settings panes.</p>
+<p>macOS gates screen capture, input and camera behind permissions. <code class="nb">tendril permissions</code> reports all three with remediation steps and changes nothing; <code class="nb">--request</code>, in a foreground session, shows the system prompts and opens the right System Settings panes.</p>
 <pre><code><span class="ln"><span class="p">tendril permissions --json</span></span><span class="ln"><span class="p">tendril permissions --request</span></span></code></pre>
 
 <h2 id="windows">Windows</h2>
-<p>Windows 11 support is native inside the binary: monitor and window enumeration, GDI capture, focus transfer, keyboard and mouse input, and Win32 control enumeration for <code class="nb">list-elements</code>. Audio capture is probe-only until a WASAPI recorder lands.</p>
+<p>Windows 11 support is native inside the binary: monitor and window enumeration, GDI capture, focus transfer, keyboard and mouse input, and Win32 control enumeration for <code class="nb">list-elements</code>.</p>
 
 <h2 id="android">Android</h2>
 <p><code>--android <var>SERIAL</var></code> drives a phone or emulator over ADB; <code class="nb">--android auto</code> picks the only connected device and fails clearly when there are none or several.</p>
