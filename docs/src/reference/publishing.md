@@ -41,7 +41,7 @@ Before upload, CI extracts that archive and runs `tendril version`, `tendril --v
 
 ```bash
 nix develop --command ./scripts/build-docs.sh
-./scripts/stage-release-artifacts.sh v0.0.6
+./scripts/stage-release-artifacts.sh v0.0.7
 ```
 
 The local staging script uses the same raw-Cargo archive layout and portability checks as CI.

@@ -4,7 +4,7 @@
 
 ```bash
 tendril version
-# tendril 0.0.6
+# tendril 0.0.7
 
 # Machine-readable form
 tendril --json version

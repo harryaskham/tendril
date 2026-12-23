@@ -48,7 +48,7 @@ captures, logging and the execution lock. See
 
 1. Set the version in `Cargo.toml` and `Cargo.lock`, move the changelog's Unreleased
    entries under it, and merge.
-2. Push a matching tag, such as `v0.0.6`.
+2. Push a matching tag, such as `v0.0.7`.
 
 The `tag-release` workflow tests the tag, builds the Linux and macOS archives and publishes
 only when all of them are there. `tendril update` reads that layout. The archives hold the
