@@ -25,6 +25,7 @@ Tendril follows [Semantic Versioning](https://semver.org/). Release notes are cu
 
 ### Fixed
 - On macOS no key or click is lost. About one in fifty never arrived, because the process that sent it had already ended; `fill` then added to a field instead of replacing it.
+- A new line separates actions in `run`, as a comma does. Two actions on two lines, such as `fill("Title", "Ridge loop")` and `click("Save")`, were typed into the field as one text. Without anything between them they are now refused.
 - `list-elements` on Linux lists the controls. It asked the accessibility bus for a method that does not exist and always fell back to the bare window. Fields take the name of their label, and give what they hold.
 - `list-elements` on macOS lists the controls. It could not read where they were, and left every one out. A field is named by its label, not by the text in it.
 - On macOS a run uses the window it was given. It raised the first window of the program, whichever was asked for.

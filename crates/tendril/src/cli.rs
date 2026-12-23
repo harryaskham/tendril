@@ -246,7 +246,7 @@ pub struct RunCommand {
     #[serde(skip)]
     pub inline_picture: bool,
 
-    /// Text or DSL input definition, e.g. `send("hi")`, `lclick(10,20)`, `hover(10,20)`, `dblclick(10,20)`, `scroll(10,20,3)`, `click("Save")` or `click(@k7q2xd)` for a control by name or id, or `fill("Title", "Ridge loop")`.
+    /// Text or DSL input definition, e.g. `send("hi")`, `lclick(10,20)`, `hover(10,20)`, `dblclick(10,20)`, `scroll(10,20,3)`, `click("Save")` or `click(@k7q2xd)` for a control by name or id, or `fill("Title", "Ridge loop")`. Commas or new lines separate actions: `fill("Title", "Ridge loop"), click("Save")`.
     pub input_definition: Option<String>,
 
     /// Restore the window/app focus that was active before the run, when the

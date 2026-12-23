@@ -90,7 +90,7 @@
 <p>An id such as <code class="nb">@nw5x2p</code> belongs to its control, wherever that is on the list. When the control goes or changes, <code class="nb">click(@nw5x2p)</code> is refused. When a program has no accessibility tree, the result says so and lists the bare window.</p>
 
 <h2 id="run">The run language</h2>
-<p><code class="nb">tendril run</code> takes one argument: plain text, a comma-separated sequence of actions, or an action list from MCP. All three become the same typed model.</p>
+<p><code class="nb">tendril run</code> takes one argument: plain text, actions separated by commas or new lines, or an action list from MCP. All three become the same typed model.</p>
 <pre><code><span class="ln"><span class="p">tendril --window <var>ID</var> run 'hello world'</span>                                    <span class="c"># types the text</span></span><span class="ln"><span class="p">tendril --window <var>ID</var> run 'hold(ctrl),<wbr>c,<wbr>release(ctrl),<wbr>wait(250ms),<wbr>send("done")'</span></span><span class="ln"><span class="p">tendril --window <var>ID</var> run 'hover(320,<wbr>240),<wbr>wait(250ms)'</span></span><span class="ln"><span class="p">tendril --window <var>ID</var> run 'drag(100,<wbr>200,<wbr>400,<wbr>200)'</span></span><span class="ln"><span class="p">tendril --window <var>ID</var> run 'scroll(220,<wbr>420,<wbr>8)'</span></span></code></pre>
 <div class="table"><table>
 <thead><tr><th>Action</th><th>Does</th></tr></thead>

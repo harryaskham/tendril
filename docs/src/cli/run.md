@@ -43,6 +43,8 @@ tendril --window <id> run 'click("Save", button)'   # the button, not a link or 
 tendril --window <id> run 'click(@k7q2xd)'          # the id from list-elements
 ```
 
+Commas or new lines separate actions. Two actions with nothing between them are refused, not typed.
+
 `click` (or `press`, or `element`) clicks the middle of the control. `fill` clicks a field, selects what is in it and types over it; an empty text clears it. Capitals and a closing colon or ellipsis in a name make no difference. A button is preferred to a label with the same name.
 
 Each name is looked up on a fresh list just before its action. A control that is not there yet gets up to two seconds to appear, if an earlier action in the run may bring it. When two controls match, or none does, the run stops:
