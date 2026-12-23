@@ -171,7 +171,7 @@ pub fn enumerate_cameras() -> Vec<CameraDescriptor> {
 
 #[cfg(target_os = "macos")]
 fn enumerate_platform_cameras() -> Vec<CameraDescriptor> {
-    let output = std::process::Command::new("system_profiler")
+    let output = std::process::Command::new("/usr/sbin/system_profiler")
         .args(["SPCameraDataType", "-json"])
         .output();
     match output {

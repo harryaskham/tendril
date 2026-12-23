@@ -20,6 +20,14 @@ pub fn since_last_input() -> Option<Duration> {
     imp::since_last_input()
 }
 
+/// Whether macOS lets this process take pictures of the screen. Asking takes none and shows nothing.
+///
+/// macOS answers a process once: after a "no" it takes a new process to hear of a change.
+#[must_use]
+pub fn may_record_screen() -> bool {
+    imp::may_record_screen()
+}
+
 /// Watches for input that Tendril did not send, until dropped.
 pub struct Watch {
     last: Arc<Mutex<Option<Instant>>>,
@@ -64,6 +72,10 @@ mod imp {
     pub fn since_last_input() -> Option<Duration> {
         None
     }
+
+    pub fn may_record_screen() -> bool {
+        false
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -95,6 +107,7 @@ mod imp {
     unsafe extern "C" {
         fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
         fn CGPreflightListenEventAccess() -> bool;
+        fn CGPreflightScreenCaptureAccess() -> bool;
         fn AXIsProcessTrusted() -> bool;
         fn CGEventTapCreate(
             tap: u32,
@@ -134,6 +147,11 @@ mod imp {
         let seconds =
             unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, ANY_INPUT) };
         Duration::try_from_secs_f64(seconds).ok()
+    }
+
+    pub fn may_record_screen() -> bool {
+        // SAFETY: a plain query without arguments.
+        unsafe { CGPreflightScreenCaptureAccess() }
     }
 
     /// An event tap on a thread of its own.

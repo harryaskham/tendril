@@ -848,41 +848,51 @@ fn macos_parent_process_summary() -> String {
     }
 }
 
-/// Best-effort proactive probe for Screen Recording consent on macOS.
-///
-/// Issues a tiny `screencapture -x -R 0,0,1,1` to a tempfile and reads back the
-/// resulting PNG. A non-zero exit, or a successful exit that produces an image
-/// whose pixels are all the same value (the desktop background placeholder TCC
-/// returns when consent is missing) is treated as `denied`. Returns `None` if
-/// the probe itself could not run (so the caller falls back to `Unknown`).
+/// What takes pictures on macOS. By its full path: a service that runs agents may not search
+/// `/usr/sbin`.
+const SCREENCAPTURE: &str = "/usr/sbin/screencapture";
+
+/// Whether macOS allows pictures of the screen, without taking one. `None` if it could not be asked.
 fn probe_macos_screen_recording_permission() -> Option<bool> {
     // Allow tests / fixture-driven runs to skip the live probe.
     if std::env::var_os("TENDRIL_SKIP_PERMISSION_PROBE").is_some() {
         return None;
     }
+    if tendril_mac::may_record_screen() {
+        return Some(true);
+    }
+    // A server that was told "no" hears nothing else until it ends, so a new process asks again.
+    ask_macos(
+        "ObjC.import('CoreGraphics'); \
+         ObjC.bindFunction('CGPreflightScreenCaptureAccess', ['bool', []]); \
+         $.CGPreflightScreenCaptureAccess() ? 'granted' : 'denied'",
+    )
+}
+
+/// Take one pixel and throw it away: that puts the launcher on macOS's Screen Recording list, and
+/// shows its question the first time.
+fn register_for_screen_recording() -> Result<(), String> {
     let path = unique_temp_path("png");
-    let status = std::process::Command::new("screencapture")
+    let ran = std::process::Command::new(SCREENCAPTURE)
         .args(["-x", "-t", "png", "-R", "0,0,1,1"])
         .arg(&path)
-        .output()
-        .ok()?;
-    if !status.status.success() {
-        let _ = std::fs::remove_file(&path);
-        return Some(false);
-    }
-    // If the file is missing or empty, treat as denied.
-    let bytes = match std::fs::read(&path) {
-        Ok(bytes) if !bytes.is_empty() => bytes,
-        _ => {
-            let _ = std::fs::remove_file(&path);
-            return Some(false);
-        }
-    };
+        .output();
     let _ = std::fs::remove_file(&path);
-    // We could decode the PNG to inspect pixels, but a successful screencapture
-    // exit with a non-empty PNG is a strong granted signal. Avoid the image
-    // crate dependency surface here.
-    Some(bytes.len() > 64)
+    ran.map(|_| ()).map_err(|error| error.to_string())
+}
+
+/// Run a script that says `granted` or `denied`.
+fn ask_macos(script: &str) -> Option<bool> {
+    let output = std::process::Command::new("osascript")
+        .args(["-l", "JavaScript", "-e", script])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    match String::from_utf8_lossy(&output.stdout).trim() {
+        "granted" => Some(true),
+        "denied" => Some(false),
+        _ => None,
+    }
 }
 
 /// Best-effort read-only probe for macOS Accessibility (input control) consent.
@@ -901,23 +911,7 @@ fn probe_macos_accessibility_permission() -> Option<bool> {
     if std::env::var_os("TENDRIL_SKIP_PERMISSION_PROBE").is_some() {
         return None;
     }
-    let output = std::process::Command::new("osascript")
-        .args([
-            "-l",
-            "JavaScript",
-            "-e",
-            "ObjC.import('ApplicationServices'); ($.AXIsProcessTrusted() ? 'granted' : 'denied')",
-        ])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    match String::from_utf8_lossy(&output.stdout).trim() {
-        "granted" => Some(true),
-        "denied" => Some(false),
-        _ => None,
-    }
+    ask_macos("ObjC.import('ApplicationServices'); ($.AXIsProcessTrusted() ? 'granted' : 'denied')")
 }
 
 /// Rich, actionable Accessibility remediation message. Mirrors the Screen
@@ -1068,16 +1062,16 @@ pub fn request_macos_permissions() -> Vec<PermissionRequestOutcome> {
                 };
             }
             if plan.screencapture_probe {
-                match probe_macos_screen_recording_permission() {
-                    Some(true) => actions.push(
-                        "ran screencapture probe (registers tendril with TCC); already granted"
-                            .to_owned(),
-                    ),
-                    Some(false) => actions.push(
-                        "ran screencapture probe to register tendril with TCC and surface the first-run prompt"
-                            .to_owned(),
-                    ),
-                    None => actions.push("screencapture probe unavailable".to_owned()),
+                if probe_macos_screen_recording_permission() == Some(true) {
+                    actions.push("Screen Recording is already granted".to_owned());
+                } else {
+                    actions.push(match register_for_screen_recording() {
+                        Ok(()) => {
+                            "ran screencapture to register with TCC and surface the first-run prompt"
+                                .to_owned()
+                        }
+                        Err(error) => format!("screencapture could not be started: {error}"),
+                    });
                 }
             }
             if plan.prompt_jxa {
@@ -1221,7 +1215,7 @@ impl CaptureAdapter for MacOsAdapter {
         }
 
         let path = unique_temp_path("png");
-        let mut command = std::process::Command::new("screencapture");
+        let mut command = std::process::Command::new(SCREENCAPTURE);
         command.arg("-x").arg("-t").arg("png");
 
         match request.target {
