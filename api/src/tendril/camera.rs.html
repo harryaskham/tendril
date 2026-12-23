@@ -171,7 +171,7 @@
 <a href=#171 id=171 data-nosnippet>171</a>
 <a href=#172 id=172 data-nosnippet>172</a><span class="attr">#[cfg(target_os = <span class="string">"macos"</span>)]
 <a href=#173 id=173 data-nosnippet>173</a></span><span class="kw">fn </span>enumerate_platform_cameras() -&gt; Vec&lt;CameraDescriptor&gt; {
-<a href=#174 id=174 data-nosnippet>174</a>    <span class="kw">let </span>output = std::process::Command::new(<span class="string">"system_profiler"</span>)
+<a href=#174 id=174 data-nosnippet>174</a>    <span class="kw">let </span>output = std::process::Command::new(<span class="string">"/usr/sbin/system_profiler"</span>)
 <a href=#175 id=175 data-nosnippet>175</a>        .args([<span class="string">"SPCameraDataType"</span>, <span class="string">"-json"</span>])
 <a href=#176 id=176 data-nosnippet>176</a>        .output();
 <a href=#177 id=177 data-nosnippet>177</a>    <span class="kw">match </span>output {

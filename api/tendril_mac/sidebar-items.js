@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["OURS"],"fn":["since_last_input"],"struct":["Watch"]};
+window.SIDEBAR_ITEMS = {"constant":["OURS"],"fn":["may_record_screen","since_last_input"],"struct":["Watch"]};
