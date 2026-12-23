@@ -35,6 +35,7 @@ fn runtime_dependency_audit_mentions_every_spawned_program() {
         // marker scan above misses them. Pick the constants up directly here.
         collect_string_literals_after(&source, "const YDOTOOL_BIN: &str = \"", &mut programs);
         collect_string_literals_after(&source, "const WTYPE_BIN: &str = \"", &mut programs);
+        collect_string_literals_after(&source, "const FFMPEG_BIN: &str = \"", &mut programs);
     }
 
     let expected_programs = [
