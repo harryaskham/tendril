@@ -33,7 +33,7 @@ NAME = "Tendril"
 BASE = "/tendril/"
 FONTS = ["schibsted-grotesk", "fragment-mono"]
 THEME = "#0c0c0d"
-FOOT = "Tendril 0.0.5 · Rust · stateless desktop control for agents"
+FOOT = "Tendril 0.0.6 · Rust · stateless desktop control for agents"
 
 # file, nav label, <title>, meta description
 PAGES = [
@@ -122,7 +122,7 @@ def top(current: str) -> str:
     return "\n".join([
         '<a class="skip" href="#main">Skip to content</a>',
         '<header class="edge"><div class="edge-in">',
-        '  <a class="brand" href="index.html" aria-label="Tendril home"><b>tendril</b><small>0.0.5</small></a>',
+        '  <a class="brand" href="index.html" aria-label="Tendril home"><b>tendril</b><small>0.0.6</small></a>',
         f'  <nav class="nav" aria-label="Pages">{links}<a href="api/tendril/index.html">API</a></nav>',
         "</div></header>",
     ])
