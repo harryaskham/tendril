@@ -6,7 +6,7 @@ Tendril ships through a tag-only release pipeline whose artifacts match the shar
 
 - The authoritative SemVer is `[workspace.package].version` in `Cargo.toml`.
 - `tendril version` only prints the running binary version; installed Tendril binaries never edit repositories or create release commits.
-- Maintainers bump `Cargo.toml` and `Cargo.lock` in a reviewed source change, then push the matching stable tag, for example `v0.0.4`.
+- Maintainers bump `Cargo.toml` and `Cargo.lock` in a reviewed source change, then push the matching stable tag, for example `v0.0.5`.
 - The release workflow refuses a tag that does not exactly match the manifest version.
 
 ## Supported release targets
@@ -40,14 +40,14 @@ The release is published in one step, once all six files are there. Its notes ar
 
 ```bash
 # Build/package the native host target as a raw Cargo binary.
-./scripts/stage-release-artifacts.sh v0.0.4
+./scripts/stage-release-artifacts.sh v0.0.5
 
 # Optional source archive + manifest alongside the native binary pair.
-./scripts/release-artifacts.sh v0.0.4
+./scripts/release-artifacts.sh v0.0.5
 
 # Platform-specific packaged smoke helpers.
-./scripts/linux-x11-packaged-smoke.sh v0.0.4
-./scripts/macos-packaged-smoke.sh v0.0.4
+./scripts/linux-x11-packaged-smoke.sh v0.0.5
+./scripts/macos-packaged-smoke.sh v0.0.5
 ```
 
 ## Update verification

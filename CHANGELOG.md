@@ -7,6 +7,8 @@ Tendril follows [Semantic Versioning](https://semver.org/). Release notes are cu
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-23
+
 ### Removed
 - `tendril listen`, its MCP tool, and the microphone in `tendril permissions` and `permissions --request`. Tendril sees and controls a desktop; it no longer records sound.
 - Captures and logs of past test runs under `summaries/`, about 79 MB. `scripts/tendril-headless.sh` now writes to `./tendril-artifacts`, which Git ignores, and no longer runs `git add`. `--no-git-add-artifacts` is gone with it.
