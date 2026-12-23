@@ -118,21 +118,6 @@ pub(crate) fn execute_input(
     })?;
     let mut held_modifiers = HashSet::new();
 
-    if let Some(text) = &request.text {
-        let dispatch_notes = type_text(
-            &connection,
-            &keyboard_map,
-            request,
-            text,
-            &held_modifiers,
-            Some(0),
-            Some("text"),
-        )?;
-        run_state.notes.extend(dispatch_notes);
-        flush_x11_input(&connection, Some(0), Some("text"), "text events")?;
-        return Ok(run_state.finish(&connection, request, 1));
-    }
-
     match dispatch_x11_actions(
         &connection,
         &keyboard_map,
@@ -145,8 +130,14 @@ pub(crate) fn execute_input(
             Ok(run_state.finish(&connection, request, request.actions.len()))
         }
         Err(error) => {
-            // Leave no key down and the focus where it was.
+            // Leave no key down and the focus where it was. The pointer is the person's when they
+            // are the one who stopped the run.
             release_modifiers(&connection, &keyboard_map, &held_modifiers);
+            if error.code() == "stopped_by_person"
+                && let Some(state) = &mut run_state.restore_state
+            {
+                state.pointer_root = None;
+            }
             run_state.finish(&connection, request, 0);
             Err(error)
         }
@@ -258,7 +249,7 @@ fn prepare_x11_input_state(
         .as_ref()
         .map(|state| focus_snapshot_for_window(connection, state.window));
 
-    let keyboard_input = request.text.is_some() || request.actions.iter().any(action_is_keyboard);
+    let keyboard_input = request.actions.iter().any(action_is_keyboard);
     let window_target = matches!(request.target, CaptureTargetKind::Window);
     let focus_required = keyboard_input || window_target;
     let focus_transferred = if window_target {
@@ -368,6 +359,7 @@ fn dispatch_x11_actions(
     let mut notes = Vec::new();
     for (action_index, action) in request.actions.iter().enumerate() {
         for action in &steps.ready(action_index, action)? {
+            steps.check(action_index)?;
             let label = action_label(action);
             dispatch_action(
                 connection,
@@ -2984,7 +2976,6 @@ mod tests {
             app_name: app_name.map(str::to_owned),
             process_id: Some(1234),
             restore_focus: true,
-            text: None,
             actions: Vec::new(),
         }
     }

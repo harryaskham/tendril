@@ -15,6 +15,7 @@ pub struct TendrilConfig {
     pub capture: CaptureDefaults,
     pub logging: LoggingDefaults,
     pub execution_lock: ExecutionLockDefaults,
+    pub person: PersonDefaults,
     /// Optional breakage/feedback reporting strategy (feedback-cli). When unset,
     /// Tendril falls back to env (`FEEDBACK_WEBHOOK_URL`) and is otherwise silent.
     /// Set this to route Tendril breakages to a caco feedback endpoint / beads,
@@ -139,6 +140,29 @@ pub enum ImageFormat {
 #[serde(default, deny_unknown_fields)]
 pub struct LoggingDefaults {
     pub level: LogLevel,
+}
+
+/// How a run treats the person at the desktop.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PersonDefaults {
+    /// A run starts when they have touched no key and no mouse for this long. 0 runs without
+    /// regard to them.
+    pub pause_ms: u64,
+    /// How long a run waits for that before it tells its caller to come back later.
+    pub patience_ms: u64,
+    /// Show a red edge with the agent's name round the window it uses.
+    pub edge: bool,
+}
+
+impl Default for PersonDefaults {
+    fn default() -> Self {
+        Self {
+            pause_ms: 3_000,
+            patience_ms: 30_000,
+            edge: true,
+        }
+    }
 }
 
 /// Host-local execution lock defaults used by side-effecting desktop-control commands.

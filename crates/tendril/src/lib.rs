@@ -13,7 +13,10 @@ pub mod execution_lock;
 pub mod feedback;
 pub mod input;
 pub mod logging;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod mac_edge;
 pub mod model;
+pub mod person;
 pub mod platform;
 pub mod remote;
 pub(crate) mod screen;
@@ -22,6 +25,8 @@ pub(crate) mod wayland_input;
 pub mod wsl;
 #[cfg(target_os = "linux")]
 pub(crate) mod x11;
+#[cfg(target_os = "linux")]
+mod x11_edge;
 
 use std::ffi::OsString;
 use std::process::ExitCode;

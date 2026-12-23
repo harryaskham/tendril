@@ -46,8 +46,10 @@ can type. `tendril permissions` says what is missing. Cameras need `ffmpeg`.
 
 Add `--json` for structured results and errors.
 
-On a desktop someone is using, Tendril runs one input sequence at a time and puts focus and
-the pointer back afterwards. If two controls are called Save, or none is, it presses nothing
+On a desktop someone is using, they go first. A run waits until they have paused, and a red
+edge round the window says which agent is acting and what it is doing. Any key or the mouse
+stops it. Focus and the pointer go back afterwards. (macOS and X11.)
+ If two controls are called Save, or none is, it presses nothing
 and lists what it found. It refuses text that looks like a mistyped command.
 
 ## From an agent

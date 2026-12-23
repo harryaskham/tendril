@@ -21,6 +21,10 @@ execution_lock:
   timeout_ms: 60000
   stale_ms: 30000
   path: null
+person:
+  pause_ms: 3000
+  patience_ms: 30000
+  edge: true
 # Optional: route Tendril breakages back to the owning project (feedback-cli).
 # Omit entirely to keep feedback off (the default).
 feedback:
@@ -54,6 +58,14 @@ feedback:
 - `path`: optional lock root override; leave `null` to use the default temp-dir user/session namespace
 
 See [Execution lock and queue](execution-lock.md) for CLI and environment overrides.
+
+### `person`
+
+How a run treats [the person at the desktop](../cli/run.md#the-person-at-the-desktop-goes-first), on macOS and X11.
+
+- `pause_ms`: a run starts when they have touched no key and no mouse for this long; `0` runs without regard to them
+- `patience_ms`: how long a run waits for that before it fails with `person_busy`
+- `edge`: whether a red edge with the agent's name goes round the window
 
 ### `feedback`
 

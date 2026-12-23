@@ -57,7 +57,7 @@
 <tr><td><code class="nb">list</code></td><td class="wrap"><code class="nb">all_apps</code>, <code class="nb">x11_display</code>, a place</td><td>Discover targets</td></tr>
 <tr><td><code class="nb">list_elements</code></td><td class="wrap"><code class="nb">window</code>, <code class="nb">display</code>, <code class="nb">camera</code>, <code class="nb">include_offscreen</code>, <code class="nb">x11_display</code>, a place</td><td>Semantic elements</td></tr>
 <tr><td><code class="nb">capture</code></td><td class="wrap"><code class="nb">window</code>, <code class="nb">display</code>, <code class="nb">camera</code>, <code class="nb">format</code>, <code class="nb">compression</code>, <code class="nb">max_width</code>, <code class="nb">max_height</code>, <code class="nb">timeout_ms</code>, a place</td><td>A picture, as an image</td></tr>
-<tr><td><code class="nb">run</code></td><td class="wrap"><code class="nb">input_definition</code>, a target, <code class="nb">restore_focus</code>, <code class="nb">no_lock</code>, <code class="nb">lock_timeout_ms</code>, <code class="nb">lock_stale_ms</code>, <code class="nb">lock_path</code>, <code class="nb">settle_ms</code>, <code class="nb">no_picture</code>, <code class="nb">max_width</code>, <code class="nb">max_height</code>, a place</td><td>Input, then what changed, with a picture</td></tr>
+<tr><td><code class="nb">run</code></td><td class="wrap"><code class="nb">input_definition</code>, a target, <code class="nb">restore_focus</code>, <code class="nb">no_lock</code>, <code class="nb">lock_timeout_ms</code>, <code class="nb">lock_stale_ms</code>, <code class="nb">lock_path</code>, <code class="nb">settle_ms</code>, <code class="nb">no_picture</code>, <code class="nb">agent</code>, <code class="nb">doing</code>, <code class="nb">max_width</code>, <code class="nb">max_height</code>, a place</td><td>Input, then what changed, with a picture</td></tr>
 <tr><td><code class="nb">clipboard_get</code>, <code class="nb">clipboard_set</code></td><td class="wrap"><code class="nb">selection</code>, <code class="nb">text</code>, <code class="nb">serve_ms</code></td><td>The X11 clipboard or primary selection</td></tr>
 <tr><td><code class="nb">permissions</code></td><td><code class="nb">request</code></td><td>Platform permission status</td></tr>
 <tr><td><code class="nb">self_update_*</code>, <code class="nb">feedback_*</code></td><td></td><td>Updates and feedback from the shared CLI stack</td></tr>
@@ -79,6 +79,7 @@
 <tr><td><code class="nb">target_not_found</code></td><td>The target kind and id</td></tr>
 <tr><td><code class="nb">platform_adapter_failure</code></td><td>The operation and platform</td></tr>
 <tr><td><code class="nb">timeout</code></td><td class="wrap"><code class="nb">platform_adapter_timeout</code>, with the backend and timeout</td></tr>
+<tr><td><code class="nb">execution_failure</code></td><td class="wrap"><code class="nb">person_busy</code>: the person is using the desktop, and nothing was done. <code class="nb">stopped_by_person</code>: they took it back, after <code class="nb">actions_done</code> actions</td></tr>
 <tr><td><code class="nb">execution_failure</code>, <code class="nb">config_error</code>, <code class="nb">serialization_error</code></td><td>What failed, and where</td></tr>
 </tbody>
 </table></div>

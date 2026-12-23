@@ -150,9 +150,11 @@ fn external_client_smoke_script_verifies_stdio_contract_against_built_binary() {
     assert_eq!(
         run_properties,
         vec![
+            "agent",
             "android",
             "camera",
             "display",
+            "doing",
             "input_definition",
             "lock_path",
             "lock_stale_ms",
