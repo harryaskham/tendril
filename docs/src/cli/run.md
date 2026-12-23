@@ -13,6 +13,28 @@ tendril --window <id> run 'scroll(220,420,8),wait(250ms)'
 tendril --window <id> run --no-restore-focus 'send("leave focus here")'
 ```
 
+## What a run tells you
+
+`run` takes a picture, acts, waits until the screen stops changing, and compares the two. Its first line says what happened:
+
+```text
+3 areas changed.
+Nothing changed.
+1 area changed. Opened window 0x1c00007 "Save as".
+The window closed.
+2 areas changed. Still changing after 2600 ms.
+```
+
+```bash
+tendril --window <id> run -o after.png 'lclick(60,231)'   # the new picture, a red box round each change
+tendril --window <id> run --settle-ms 8000 'Return,wait(1ms)'  # a slow page: wait longer
+tendril --window <id> run --no-picture 'send("hello")'    # act without looking
+```
+
+With `--json`, `data.screen` has the same line as `summary`, `changed`, `settled`, the `changes` as boxes in the coordinates `run` takes, and the windows that `opened` or `closed`. Over MCP the picture comes back as an image when something changed.
+
+Two pictures in a row that look the same mean the screen has settled. If nothing has changed yet, `run` gives the program 0.6 seconds to react before it says so. A blinking text cursor does not count as a change. The execution lock is held until the last picture is taken. If the screen cannot be read, the run still succeeds and the line says why there is no picture.
+
 ## Input forms
 
 The current shared command model supports three payload shapes:
@@ -136,7 +158,8 @@ Structured output reports:
 - whether focus was restored,
 - whether the pointer was restored,
 - `restore_error` when restoration was requested but unavailable or failed,
-- execution-lock/queue metadata, and
+- execution-lock/queue metadata,
+- `screen`: what the run changed (above), and
 - any adapter notes.
 
 When execution fails, the error payload can include the failing action index. If waiting for the execution lock times out, the error payload includes `execution_lock`, `holder`, and queue-depth details.

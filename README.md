@@ -6,16 +6,15 @@ Android, here or on another machine.
 
 It is one Rust program. There is no daemon and no session: every command stands alone.
 
-| Before | After one `run` |
+| Before | After one `run`, with what it changed |
 | --- | --- |
-| ![An empty form called Trail log](site/assets/shots/trail-before.png) | ![The same form filled in and saved](site/assets/shots/trail-after.png) |
+| ![An empty form](site/assets/shots/form-before.png) | ![The form filled in, with a red box round each change](site/assets/shots/form-filled.png) |
 
 ```sh
 tendril list                                     # windows, displays and cameras, with their ids
 tendril --window 0xe00003 capture -o before.png  # a picture of one
-tendril --window 0xe00003 run \
-  'send("Ridge loop"), Tab, send("Fog lifted at the saddle."), lclick(72, 354)'
-tendril --window 0xe00003 capture -o after.png
+tendril --window 0xe00003 run -o after.png \
+  'lclick(300,45), send("Ridge loop"), lclick(300,107), send("14 km")'
 ```
 
 ## Install
@@ -41,6 +40,7 @@ can type. `tendril permissions` says what is missing. Cameras need `ffmpeg`.
 | Type | `tendril --window ID run 'send("hello"), Return'` |
 | Use the mouse | `tendril --window ID run 'lclick(72,354), scroll(220,420,8)'` |
 | Press a control you listed | `tendril --window ID run 'click(33)'` |
+| See what that changed | the first line of `run` says; `-o after.png` shows it in red boxes |
 | Do any of it elsewhere | add `--remote user@host`, `--wsl-tunnel` or `--android SERIAL` |
 
 Add `--json` for structured results and errors.
@@ -54,7 +54,8 @@ the pointer back afterwards. It refuses text that looks like a mistyped command.
 { "mcpServers": { "tendril": { "command": "tendril", "args": ["mcp", "stdio"] } } }
 ```
 
-The tools take the same arguments as the commands and return the same results.
+The tools take the same arguments as the commands. Pictures come back as images, and `run`
+sends the new one with a red box round each change, or says that nothing changed.
 
 ## More
 

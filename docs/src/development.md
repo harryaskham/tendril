@@ -21,6 +21,7 @@ shell also points the linker at Nix's `libiconv`; outside it you may see
 ```sh
 cargo test --workspace         # units and command-line contracts
 nix flake check                # what CI runs: format, clippy, tests, packages, documentation
+./scripts/live/run.sh out       # drive a real window on a private X display; the pictures stay in out/
 ./scripts/pre-merge.sh         # both, as the git hook does
 ```
 

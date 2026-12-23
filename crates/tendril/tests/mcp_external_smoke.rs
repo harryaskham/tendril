@@ -116,10 +116,13 @@ fn external_client_smoke_script_verifies_stdio_contract_against_built_binary() {
     assert_eq!(
         list_elements_properties,
         vec![
+            "android",
             "camera",
             "display",
             "include_offscreen",
+            "remote",
             "window",
+            "wsl_tunnel",
             "x11_display"
         ]
     );
@@ -128,14 +131,17 @@ fn external_client_smoke_script_verifies_stdio_contract_against_built_binary() {
     assert_eq!(
         capture_properties,
         vec![
+            "android",
             "camera",
             "compression",
             "display",
             "format",
             "max_height",
             "max_width",
+            "remote",
             "timeout_ms",
             "window",
+            "wsl_tunnel",
             "x11_display",
         ]
     );
@@ -144,16 +150,23 @@ fn external_client_smoke_script_verifies_stdio_contract_against_built_binary() {
     assert_eq!(
         run_properties,
         vec![
+            "android",
             "camera",
             "display",
             "input_definition",
             "lock_path",
             "lock_stale_ms",
             "lock_timeout_ms",
+            "max_height",
+            "max_width",
             "no_lock",
+            "no_picture",
             "no_restore_focus",
+            "remote",
             "restore_focus",
+            "settle_ms",
             "window",
+            "wsl_tunnel",
             "x11_display",
         ]
     );

@@ -7,7 +7,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use image::codecs::jpeg::JpegEncoder;
 use image::{
-    DynamicImage, GenericImageView, ImageFormat as RasterImageFormat, imageops::FilterType,
+    DynamicImage, GenericImageView, ImageFormat as RasterImageFormat, RgbaImage,
+    imageops::FilterType,
 };
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -98,6 +99,10 @@ fn build_capture_output(
     })?;
 
     let (original_width, original_height) = decoded.dimensions();
+    let space = InputSpace::new(
+        (original_width, original_height),
+        Some((target.bounds.width, target.bounds.height)),
+    );
     let (output_width, output_height) = resized_dimensions(
         original_width,
         original_height,
@@ -119,8 +124,8 @@ fn build_capture_output(
         original_bounds: Bounds {
             x: target.bounds.x,
             y: target.bounds.y,
-            width: original_width,
-            height: original_height,
+            width: space.size.0,
+            height: space.size.1,
         },
         output_bounds: Bounds {
             x: target.bounds.x,
@@ -128,18 +133,8 @@ fn build_capture_output(
             width: output_width,
             height: output_height,
         },
-        source_to_output: CoordinateTransform {
-            x_numerator: output_width,
-            x_denominator: original_width,
-            y_numerator: output_height,
-            y_denominator: original_height,
-        },
-        output_to_source: CoordinateTransform {
-            x_numerator: original_width,
-            x_denominator: output_width,
-            y_numerator: original_height,
-            y_denominator: output_height,
-        },
+        source_to_output: space.source_to_output((output_width, output_height)),
+        output_to_source: space.output_to_source((output_width, output_height)),
         resized: output_width != original_width || output_height != original_height,
         format: input.format,
         compression: input.compression,
@@ -147,6 +142,111 @@ fn build_capture_output(
         image_base64: BASE64.encode(image_bytes),
         captured_at: artifact.captured_at,
     })
+}
+
+/// The space that `run` coordinates use, beside the picture taken of it.
+///
+/// They differ on a scaled display: a window 800 points wide is 1600 pixels wide in its picture.
+pub(crate) struct InputSpace {
+    size: (u32, u32),
+    picture: (u32, u32),
+}
+
+impl InputSpace {
+    /// `target` is the target's size as the platform reports it. A picture of another shape shows
+    /// something else, such as a window with its frame, so its own pixels are used then.
+    pub(crate) fn new(picture: (u32, u32), target: Option<(u32, u32)>) -> Self {
+        let size = target
+            .filter(|&(width, height)| {
+                let across = u64::from(width) * u64::from(picture.1);
+                let down = u64::from(height) * u64::from(picture.0);
+                width > 0 && height > 0 && across.abs_diff(down) * 50 <= across.max(down)
+            })
+            .unwrap_or(picture);
+        Self { size, picture }
+    }
+
+    pub(crate) fn output_to_source(&self, output: (u32, u32)) -> CoordinateTransform {
+        CoordinateTransform {
+            x_numerator: self.size.0,
+            x_denominator: output.0,
+            y_numerator: self.size.1,
+            y_denominator: output.1,
+        }
+    }
+
+    fn source_to_output(&self, output: (u32, u32)) -> CoordinateTransform {
+        CoordinateTransform {
+            x_numerator: output.0,
+            x_denominator: self.size.0,
+            y_numerator: output.1,
+            y_denominator: self.size.1,
+        }
+    }
+
+    /// An area of the picture, in `run` coordinates.
+    pub(crate) fn run_area(&self, area: &Bounds) -> Bounds {
+        let scale = |value: i64, to: u32, from: u32, up: bool| {
+            let from = i64::from(from.max(1));
+            let scaled = value * i64::from(to);
+            if up {
+                (scaled + from - 1).div_euclid(from)
+            } else {
+                scaled.div_euclid(from)
+            }
+        };
+        let left = scale(i64::from(area.x), self.size.0, self.picture.0, false);
+        let top = scale(i64::from(area.y), self.size.1, self.picture.1, false);
+        let right = i64::from(area.x) + i64::from(area.width);
+        let bottom = i64::from(area.y) + i64::from(area.height);
+        let right = scale(right, self.size.0, self.picture.0, true);
+        let bottom = scale(bottom, self.size.1, self.picture.1, true);
+        Bounds {
+            x: i32::try_from(left).unwrap_or(0),
+            y: i32::try_from(top).unwrap_or(0),
+            width: u32::try_from(right - left).unwrap_or(0),
+            height: u32::try_from(bottom - top).unwrap_or(0),
+        }
+    }
+}
+
+/// How large a picture may be, and how it is encoded.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PictureLimits {
+    pub max_width: Option<u32>,
+    pub max_height: Option<u32>,
+    pub format: ImageFormat,
+    pub compression: u8,
+}
+
+impl PictureLimits {
+    pub(crate) fn fit(&self, picture: &RgbaImage) -> RgbaImage {
+        let (width, height) = picture.dimensions();
+        let (fit_width, fit_height) =
+            resized_dimensions(width, height, self.max_width, self.max_height);
+        if (fit_width, fit_height) == (width, height) {
+            picture.clone()
+        } else {
+            image::imageops::resize(picture, fit_width, fit_height, FilterType::Lanczos3)
+        }
+    }
+}
+
+/// The media type and base64 of a picture.
+pub(crate) fn encode_picture(
+    picture: RgbaImage,
+    limits: &PictureLimits,
+) -> Result<(String, String), TendrilError> {
+    let picture = match limits.format {
+        ImageFormat::Png => DynamicImage::ImageRgba8(picture),
+        // JPEG has no transparency.
+        ImageFormat::Jpeg => DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(picture).to_rgb8()),
+    };
+    let bytes = encode_image(&picture, limits.format, limits.compression)?;
+    Ok((
+        media_type_for_format(limits.format).to_owned(),
+        BASE64.encode(bytes),
+    ))
 }
 
 fn encode_image(

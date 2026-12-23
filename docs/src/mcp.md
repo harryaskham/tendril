@@ -22,6 +22,16 @@ The current MCP server publishes these tools:
 
 Those tools are backed by the same typed command models used by the CLI, which keeps validation and result envelopes aligned across both surfaces. MCP `run` calls use the same default focus-restoration and host-local execution lock/queue behavior as CLI `tendril run`; pass `restore_focus`, `no_restore_focus`, `no_lock`, `lock_timeout_ms`, `lock_stale_ms`, or `lock_path` in the tool arguments when an advanced workflow needs to tune focus handling or the queue.
 
+`capture` and `run` send pictures as MCP images. The structured result has everything else, and no base64. `run` waits for the screen to settle and sends the new picture with a red box round each change; when `data.screen.summary` is `Nothing changed.` there is no picture. Pictures fit 1024 × 1024 unless `max_width`, `max_height` or the configuration says otherwise.
+
+`list`, `list_elements`, `capture` and `run` act on the machine the server runs on, or elsewhere:
+
+| Argument | Acts on |
+| --- | --- |
+| `remote: "user@host"` | that machine, over SSH; it needs Tendril too |
+| `wsl_tunnel: true` | the Windows desktop outside this WSL, or outside the one on `remote` |
+| `android: "SERIAL"` or `"auto"` | an Android device, through adb |
+
 The `permissions` tool reports the host platform's Screen Recording, Accessibility and Camera permission status (granted / denied / unknown / not-required) with remediation guidance, so an MCP client can proactively check setup before a capture or input call fails. It is read-only and performs no capture or input.
 
 The `capture` tool accepts an optional `camera` argument (mutually exclusive with `window`/`display`) to grab a single frame from a video capture device discovered via the `list` tool's `cameras` array. It uses ffmpeg's AVFoundation backend on macOS, V4L2 on Linux, and DirectShow on Windows. macOS capture explicitly requests 30 fps to avoid ffmpeg's incompatible 29.97 fps default on cameras such as the Logitech C930e, with one advertised-rate retry for devices that do not support 30 fps.
@@ -43,14 +53,9 @@ The `crates/mcp-cli` git submodule (`https://github.com/harryaskham/mcp-cli`) pr
 - typed tool routing, and
 - newline-delimited JSON (NDJSON) stdio transport handling.
 
-### Nix/crane source-grafting footgun
+### One mcp-cli
 
-`flake.nix` grafts the pinned `mcp-cli` flake input into `crates/mcp-cli` before crane builds the workspace. Keep that grafted source and Cargo's dependency source identity aligned:
-
-- The root `tendril` package intentionally depends on `mcp-cli` through the same git source/revision that `updatable-cli` expects, matching the other Cacophony CLI projects.
-- Do **not** rely on a root `[patch."https://github.com/harryaskham/mcp-cli"]` path override just because a local `cargo build` succeeds. The crane-cleaned/grafted source can present that patch table differently during `cargoArtifacts`, so `updatable-cli` may resolve against a different `mcp-cli` API in the Nix build.
-- If you change the `mcp-cli` dependency strategy, validate with the Nix path (`nix build .#tendril .#mcp-cli` or the queued equivalent) before landing, not only with a local Cargo build.
-
+`updatable-cli` and `feedback-cli` add their tools to Tendril's router, so all three must build against the same `mcp-cli`. The root `Cargo.toml` depends on the submodule and patches the other two onto it. A flake's source leaves submodules out, so `flake.nix` has the same commit as an input and puts it back, both for the build and for crane's dependency build, which empties the workspace's own crates otherwise. Move the submodule and the input together, and check with `nix flake check`.
 
 ## Minimal wire flow
 

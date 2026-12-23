@@ -5,7 +5,7 @@
     crane.url = "github:ipetkov/crane";
     flake-utils.url = "github:numtide/flake-utils";
     mcp-cli = {
-      url = "github:harryaskham/mcp-cli/941015b41aeb71a1af7efafc4d66727a93048696";
+      url = "github:harryaskham/mcp-cli/50066b7c291a6849e37d068aa1369f9545f3dc91";
       flake = false;
     };
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -30,12 +30,8 @@
         craneLib = crane.mkLib pkgs;
         parentSrc = craneLib.cleanCargoSource ./.;
         fullParentSrc = lib.cleanSource ./.;
-        # Keep the vendored workspace crate and Cargo's git source identity in
-        # sync. Do not replace the downstream mcp-cli git dependency with a
-        # root [patch] path entry without also testing the crane cargoArtifacts
-        # build: crane-cleaned/grafted sources can rewrite patch tables so a
-        # local Cargo build succeeds while Nix resolves updatable-cli against
-        # the wrong mcp-cli API. See docs/src/mcp.md.
+        # A flake's own source leaves out its submodules, so put mcp-cli back.
+        # Keep this input and the submodule on the same commit.
         graftMcpCli = name: baseSrc: pkgs.runCommand name { } ''
           cp -r ${baseSrc} "$out"
           chmod -R u+w "$out"
@@ -63,7 +59,19 @@
           strictDeps = true;
           buildInputs = darwinBuildInputs;
         };
-        cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+        cargoArtifacts = craneLib.buildDepsOnly (
+          commonArgs
+          // {
+            # crane empties the workspace's own crates here. updatable-cli and
+            # feedback-cli are dependencies that build against mcp-cli, so it
+            # has to stay whole.
+            extraDummyScript = ''
+              rm -rf "$out/crates/mcp-cli"
+              cp -r ${mcp-cli} "$out/crates/mcp-cli"
+              chmod -R u+w "$out/crates/mcp-cli"
+            '';
+          }
+        );
 
         commandName = command: command.name or command.exe;
         commandPackageName = command: command.package.pname or command.package.name;
@@ -190,7 +198,7 @@
             inherit cargoArtifacts;
             pname = "mcp-cli";
             version = workspaceVersion;
-            cargoExtraArgs = "-p mcp-cli";
+            cargoExtraArgs = "-p mcp-cli-core";
             meta = {
               description = "Reusable JSON envelope and MCP stdio helpers for CLI projects";
               homepage = repositoryUrl;
@@ -235,6 +243,32 @@
           python3 scripts/check-site.py
           touch "$out"
         '';
+
+        # A real window on a private X display, driven by the packaged Tendril.
+        # The pictures it took are the output.
+        livePython = pkgs.python3.withPackages (python: [ python.pygobject3 ]);
+        live = pkgs.runCommand "tendril-live-check"
+          {
+            nativeBuildInputs = [
+              livePython
+              pkgs.dbus
+              pkgs.gobject-introspection
+              pkgs.gtk3
+              pkgs.openbox
+              pkgs.wrapGAppsHook3
+              pkgs.xvfb
+            ];
+            buildInputs = [ pkgs.at-spi2-core pkgs.gtk3 ];
+            FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
+            DBUS_SESSION_CONFIG = "${pkgs.dbus}/share/dbus-1/session.conf";
+            TENDRIL = "${tendril}/bin/tendril";
+          } ''
+          export HOME="$TMPDIR/home" XDG_RUNTIME_DIR="$TMPDIR/run"
+          mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          export XDG_DATA_DIRS="${pkgs.at-spi2-core}/share:$GSETTINGS_SCHEMAS_PATH:$XDG_DATA_DIRS"
+          timeout 300 ${pkgs.bash}/bin/bash ${./scripts/live}/run.sh "$out"
+        '';
       in
       {
         apps = {
@@ -264,7 +298,7 @@
           mcp-cli = mcpCli;
           clippy = clippyCheck;
           inherit tests fmt docs linuxRuntimeDependencyAudit;
-        };
+        } // lib.optionalAttrs pkgs.stdenv.isLinux { inherit live; };
 
         devShells.default = pkgs.mkShell {
           inputsFrom = [ tendril ];

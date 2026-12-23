@@ -11,10 +11,16 @@ Tendril follows [Semantic Versioning](https://semver.org/). Release notes are cu
 - `tendril listen`, its MCP tool, and the microphone in `tendril permissions` and `permissions --request`. Tendril sees and controls a desktop; it no longer records sound.
 - Captures and logs of past test runs under `summaries/`, about 79 MB. `scripts/tendril-headless.sh` now writes to `./tendril-artifacts`, which Git ignores, and no longer runs `git add`. `--no-git-add-artifacts` is gone with it.
 
+### Added
+- `tendril run` waits for the screen to settle and says what it changed: each changed area in the coordinates `run` takes, and any window that opened or closed, or `Nothing changed.` `-o` writes the new picture with a red box round each change, `--settle-ms` sets the longest wait (2.5 seconds), and `--no-picture` acts without looking (bd-9512ed).
+- The MCP `list`, `list_elements`, `capture` and `run` tools take `remote`, `wsl_tunnel` and `android`, so one server reaches every machine the commands do.
+
 ### Changed
+- The MCP `capture` and `run` tools send pictures as images, not as base64 text inside the result. `run` sends one only when something changed. They fit 1024 × 1024 unless the call or the configuration says otherwise. The commands' own `--json` is unchanged.
 - The README is one page. Building, testing and releasing are in `docs/src/development.md`.
 
 ### Fixed
+- `output_to_source` is right on a scaled display. On a 2x Mac it gave pixels where `run` takes points, and a window's picture had its shadow round it, so clicks landed in the wrong place.
 - Release checksum staging no longer assumes `awk` is available in the minimal self-hosted runner PATH; shell-only digest extraction keeps tag repair dispatches portable across the release fleet (bd-598fb2).
 - Release binaries for Linux are static and run on any distribution, on x86-64 and ARM. Each target builds on a GitHub runner of its own kind, and the release appears only when every archive is there. 0.0.3 shipped its Linux archive as a Nix wrapper script (bd-11731d).
 

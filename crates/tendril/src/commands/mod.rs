@@ -2,15 +2,19 @@ use std::env;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
-use mcp_cli::{JsonEnvelope, McpServer, StdioServerConfig, ToolRouter};
+use mcp_cli::{
+    JsonEnvelope, JsonError, McpServer, StdioServerConfig, Tool, ToolAnnotations, ToolOutput,
+    ToolRouter,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tracing::info;
 
 use crate::android::{AndroidAppSummary, AndroidDevice, AndroidDeviceSummary};
-use crate::capture::{execute_capture, render_capture_human};
+use crate::capture::{PictureLimits, execute_capture, render_capture_human};
 use crate::cli::{
     AliasCommand, CaptureCommand, ClipboardCommand, ClipboardGetCommand, ClipboardSetCommand,
     ClipboardSubcommand, Command, ElementListCommand, ListCommand, McpSubcommand,
@@ -29,17 +33,22 @@ use crate::execution_lock::{
 use crate::input::{execute_run, parse_input_definition, render_run_human};
 use crate::model::{
     AliasInput, AliasOutput, CameraCaptureOutput, CapabilitySet, CaptureInput, ElementListInput,
-    ElementListOutput, ListInput, ListOutput, RunInput, RunInputPayload, ShellKind,
-    TargetDescriptor, TargetKind, TargetSelector,
+    ElementListOutput, ListInput, ListOutput, RunInput, RunInputPayload, RunOutput, ScreenReport,
+    ShellKind, TargetDescriptor, TargetKind, TargetSelector,
 };
 use crate::platform::{
     AdapterContext, AdapterInfo, CaptureTargetKind, PermissionKind, PermissionRequestOutcome,
     PermissionState, PermissionStatus, PlatformAdapter, PlatformKind, TargetDiscoveryRequest,
     adapter_for_context, request_macos_permissions,
 };
+use crate::screen::{AdapterEyes, DEFAULT_SETTLE_MS, Eyes, act_and_look};
 #[cfg(not(target_os = "windows"))]
 use crate::update::updater_config;
 use crate::update::{execute_update, render_update_human};
+
+mod elsewhere;
+
+use elsewhere::{Place, picture_size, with_picture};
 
 #[derive(Clone)]
 struct CommandContext {
@@ -89,6 +98,8 @@ pub struct TargetScope {
     /// backends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x11_display: Option<String>,
+    #[serde(flatten)]
+    pub place: Place,
 }
 
 /// MCP request wrapper for the `list` tool: the `list` options plus an optional
@@ -102,6 +113,8 @@ pub struct ListRequest {
     /// call, overriding the server's ambient `$DISPLAY`. Linux/X11 only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x11_display: Option<String>,
+    #[serde(flatten)]
+    pub place: Place,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -348,8 +361,12 @@ fn dispatch_android_cli_command(
             ))
         }
         Command::Capture(command) => {
-            let output =
-                device.capture_output(command.compression.unwrap_or(config.capture.compression))?;
+            let output = device.capture_output(&PictureLimits {
+                max_width: command.max_width,
+                max_height: command.max_height,
+                format: crate::config::ImageFormat::Png,
+                compression: command.compression.unwrap_or(config.capture.compression),
+            })?;
             if let Some(path) = &command.output {
                 write_capture_to_file(&output.image_base64, path)?;
             }
@@ -367,7 +384,9 @@ fn dispatch_android_cli_command(
                     .with_field("input_definition")
             })?;
             let payload = parse_input_definition(input_definition)?;
-            let output = device.execute_payload(&payload)?;
+            let output = look_after(command, config, &device, || {
+                device.execute_payload(&payload)
+            })?;
             Ok(render_command_output(
                 "run",
                 cli.json,
@@ -623,19 +642,75 @@ fn dispatch_run_command(
         payload_kind = %payload_kind(&input.payload),
         "validated run request with redacted payload"
     );
-    let lock_request = build_execution_lock_request(command, &input, config)?;
-    let lock_permit = acquire_execution_lock(&lock_request)?;
-    let lock_report = lock_permit.report().clone();
     let adapter = adapter_for_context(AdapterContext::detect());
-    let mut output = execute_run(&input, adapter.as_ref())
-        .map_err(|error| error.with_detail_entry("execution_lock", json!(lock_report)))?;
-    output.execution_lock = Some(lock_permit.report().clone());
+    let output = locked_run(&input, command, config, adapter.as_ref())?;
     Ok(render_command_output(
         "run",
         cli.json,
         output,
         render_run_human,
     ))
+}
+
+/// Run with the desktop to itself, from the first picture to the last.
+fn locked_run(
+    input: &RunInput,
+    command: &RunCommand,
+    config: &TendrilConfig,
+    adapter: &dyn PlatformAdapter,
+) -> Result<RunOutput, TendrilError> {
+    let lock_request = build_execution_lock_request(command, input, config)?;
+    let lock_permit = acquire_execution_lock(&lock_request)?;
+    let eyes = AdapterEyes {
+        adapter,
+        target: &input.target,
+        timeout_ms: config.capture.timeout_ms,
+    };
+    let mut output = look_after(command, config, &eyes, || execute_run(input, adapter))
+        .map_err(|error| error.with_detail_entry("execution_lock", json!(lock_permit.report())))?;
+    output.execution_lock = Some(lock_permit.report().clone());
+    Ok(output)
+}
+
+/// Act, then report what the screen did, unless the caller does not want to know.
+fn look_after(
+    command: &RunCommand,
+    config: &TendrilConfig,
+    eyes: &dyn Eyes,
+    act: impl FnOnce() -> Result<RunOutput, TendrilError>,
+) -> Result<RunOutput, TendrilError> {
+    if command.no_picture {
+        return act();
+    }
+    let limits = PictureLimits {
+        max_width: command.max_width.or(config.capture.max_width),
+        max_height: command.max_height.or(config.capture.max_height),
+        format: config.capture.format,
+        compression: config.capture.compression,
+    };
+    let settle = Duration::from_millis(command.settle_ms.unwrap_or(DEFAULT_SETTLE_MS));
+    let (mut output, mut screen) = act_and_look(eyes, settle, &limits, act)?;
+    deliver_picture(command, &mut screen)?;
+    output.screen = Some(screen);
+    Ok(output)
+}
+
+/// Send the picture where the caller wants it. One that shows no change is only worth a file.
+fn deliver_picture(command: &RunCommand, screen: &mut ScreenReport) -> Result<(), TendrilError> {
+    let unchanged = screen.changed == Some(false);
+    let Some(picture) = &mut screen.picture else {
+        return Ok(());
+    };
+    if let (Some(path), Some(image)) = (&command.output, &picture.image_base64) {
+        write_capture_to_file(image, path)?;
+    }
+    if !command.inline_picture {
+        picture.image_base64 = None;
+    }
+    if unchanged && (command.inline_picture || command.output.is_none()) {
+        screen.picture = None;
+    }
+    Ok(())
 }
 
 fn dispatch_alias_command(
@@ -704,63 +779,41 @@ fn build_mcp_server() -> McpServer<CommandContext> {
 #[allow(clippy::too_many_lines)]
 fn build_tool_router() -> ToolRouter<CommandContext> {
     let mut router = ToolRouter::new();
-    router.add_typed_tool(
-        "list",
-        "Discover available desktop targets.",
-        |context: &CommandContext, command: ListRequest| {
-            let input = validate_list_command(&command.options)?;
-            let adapter = context.adapter_with_x11_display(command.x11_display.as_deref());
-            execute_list_with_adapter(&input, adapter.as_ref())
-        },
+    router.add_tool(
+        Tool::new_rich(
+            "list",
+            "List windows, displays and cameras, with the ids the other tools take.",
+            |context: &CommandContext, request: ListRequest| {
+                mcp_list(context, &request).map(ToolOutput::new)
+            },
+        )
+        .with_annotations(ToolAnnotations::read_only()),
     );
-    router.add_typed_tool(
-        "list_elements",
-        "Discover lower-level UI elements for a display/window target or globally.",
-        |context: &CommandContext, command: ElementListRequest| {
-            let input = build_element_list_input(&command.target, &command.options)?;
-            let adapter = context.adapter_with_x11_display(command.target.x11_display.as_deref());
-            serde_json::to_value(execute_list_elements(&input, adapter.as_ref())?)
-                .map_err(|error| TendrilError::serialization(error.to_string()))
-        },
+    router.add_tool(
+        Tool::new_rich(
+            "list_elements",
+            "List the buttons, fields and text in a window or display, with their positions.",
+            |context: &CommandContext, request: ElementListRequest| {
+                mcp_list_elements(context, &request).map(ToolOutput::new)
+            },
+        )
+        .with_annotations(ToolAnnotations::read_only()),
     );
-    router.add_typed_tool(
-        "capture",
-        "Capture a screenshot from a display or window target.",
-        |context: &CommandContext, command: CaptureRequest| {
-            if let Some(device) = command.target.camera.as_deref() {
-                ensure_camera_target_exclusive(&command.target)?;
-                let adapter = context.adapter();
-                let (output, _bytes) = build_camera_capture_output(
-                    device,
-                    adapter.info(),
-                    &command.options,
-                    &context.config,
-                )?;
-                return serde_json::to_value(output)
-                    .map_err(|error| TendrilError::serialization(error.to_string()));
-            }
-            let input = build_capture_input(&command.target, &command.options, &context.config)?;
-            let adapter = context.adapter_with_x11_display(command.target.x11_display.as_deref());
-            capture_response_value(&input, adapter.as_ref())
-        },
+    router.add_tool(
+        Tool::new_rich(
+            "capture",
+            "Take a picture of a window, a display or a camera. Multiply a point in the picture by output_to_source to get the coordinates run takes.",
+            |context: &CommandContext, request: CaptureRequest| {
+                mcp_capture(context, request).map(with_picture)
+            },
+        )
+        .with_annotations(ToolAnnotations::read_only()),
     );
-    router.add_typed_tool(
+    router.add_tool(Tool::new_rich(
         "run",
-        "Execute input against a specific target.",
-        |context: &CommandContext, command: RunRequest| {
-            let input = build_run_input(&command.target, &command.options)?;
-            let lock_request =
-                build_execution_lock_request(&command.options, &input, &context.config)?;
-            let lock_permit = acquire_execution_lock(&lock_request)?;
-            let lock_report = lock_permit.report().clone();
-            let adapter = context.adapter_with_x11_display(command.target.x11_display.as_deref());
-            let mut output = execute_run(&input, adapter.as_ref())
-                .map_err(|error| error.with_detail_entry("execution_lock", json!(lock_report)))?;
-            output.execution_lock = Some(lock_permit.report().clone());
-            serde_json::to_value(output)
-                .map_err(|error| TendrilError::serialization(error.to_string()))
-        },
-    );
+        "Type, click or scroll in a window or display. Waits for the screen to settle, then returns the new picture with a red box round each change, or says that nothing changed.",
+        |context: &CommandContext, request: RunRequest| mcp_run(context, request).map(with_picture),
+    ));
     router.add_typed_tool(
         "clipboard_get",
         "Read text from the Linux/X11 clipboard or primary selection.",
@@ -805,6 +858,152 @@ fn build_tool_router() -> ToolRouter<CommandContext> {
         crate::feedback::feedback_config(context.config.feedback.as_ref())
     });
     router
+}
+
+fn mcp_list(context: &CommandContext, request: &ListRequest) -> Result<Value, JsonError> {
+    let mut there = vec!["list".to_owned()];
+    if request.options.all_apps {
+        there.push("--all-apps".to_owned());
+    }
+    let scope = TargetScope {
+        x11_display: request.x11_display.clone(),
+        ..TargetScope::default()
+    };
+    if let Some(answer) = request.place.call(&scope, &there) {
+        return answer;
+    }
+    let input = validate_list_command(&request.options).map_err(|error| error.to_json_error())?;
+    let adapter = context.adapter_with_x11_display(request.x11_display.as_deref());
+    to_data(execute_list_with_adapter(&input, adapter.as_ref()))
+}
+
+fn mcp_list_elements(
+    context: &CommandContext,
+    request: &ElementListRequest,
+) -> Result<Value, JsonError> {
+    let mut there = vec!["list-elements".to_owned()];
+    if request.options.include_offscreen {
+        there.push("--include-offscreen".to_owned());
+    }
+    if let Some(answer) = request.target.place.call(&request.target, &there) {
+        return answer;
+    }
+    let input = build_element_list_input(&request.target, &request.options)
+        .map_err(|error| error.to_json_error())?;
+    let adapter = context.adapter_with_x11_display(request.target.x11_display.as_deref());
+    to_data(execute_list_elements(&input, adapter.as_ref()))
+}
+
+fn mcp_capture(context: &CommandContext, request: CaptureRequest) -> Result<Value, JsonError> {
+    let CaptureRequest {
+        target,
+        mut options,
+    } = request;
+    let (width, height) = picture_size(options.max_width, options.max_height, &context.config);
+    options.max_width = Some(width);
+    options.max_height = Some(height);
+
+    let mut there = vec!["capture".to_owned()];
+    push_option(&mut there, "--max-width", options.max_width.as_ref());
+    push_option(&mut there, "--max-height", options.max_height.as_ref());
+    push_option(&mut there, "--format", options.format.as_ref());
+    push_option(&mut there, "--compression", options.compression.as_ref());
+    push_option(&mut there, "--timeout-ms", options.timeout_ms.as_ref());
+    if let Some(answer) = target.place.call(&target, &there) {
+        return answer;
+    }
+
+    if let Some(device) = target.camera.as_deref() {
+        ensure_camera_target_exclusive(&target).map_err(|error| error.to_json_error())?;
+        let info = context.adapter().info();
+        return to_data(
+            build_camera_capture_output(device, info, &options, &context.config)
+                .map(|(output, _bytes)| output),
+        );
+    }
+    let input = build_capture_input(&target, &options, &context.config)
+        .map_err(|error| error.to_json_error())?;
+    let adapter = context.adapter_with_x11_display(target.x11_display.as_deref());
+    to_data(execute_capture(&input, adapter.as_ref()))
+}
+
+fn mcp_run(context: &CommandContext, request: RunRequest) -> Result<Value, JsonError> {
+    let RunRequest {
+        target,
+        mut options,
+    } = request;
+    let (width, height) = picture_size(options.max_width, options.max_height, &context.config);
+    options.max_width = Some(width);
+    options.max_height = Some(height);
+    options.inline_picture = true;
+
+    if let Some(answer) = target.place.call(&target, &run_arguments(&options)) {
+        return answer;
+    }
+    let input = build_run_input(&target, &options).map_err(|error| error.to_json_error())?;
+    let adapter = context.adapter_with_x11_display(target.x11_display.as_deref());
+    to_data(locked_run(
+        &input,
+        &options,
+        &context.config,
+        adapter.as_ref(),
+    ))
+}
+
+/// The command line that does what an MCP `run` call asks for.
+fn run_arguments(options: &RunCommand) -> Vec<String> {
+    let mut arguments = vec!["run".to_owned()];
+    for (flag, given) in [
+        ("--no-lock", options.no_lock),
+        ("--no-picture", options.no_picture),
+        (
+            "--no-restore-focus",
+            options.no_restore_focus || !options.restore_focus,
+        ),
+        ("--inline-picture", options.inline_picture),
+    ] {
+        if given {
+            arguments.push(flag.to_owned());
+        }
+    }
+    push_option(
+        &mut arguments,
+        "--lock-timeout-ms",
+        options.lock_timeout_ms.as_ref(),
+    );
+    push_option(
+        &mut arguments,
+        "--lock-stale-ms",
+        options.lock_stale_ms.as_ref(),
+    );
+    let lock_path = options.lock_path.as_ref().map(|path| path.display());
+    push_option(&mut arguments, "--lock-path", lock_path.as_ref());
+    push_option(&mut arguments, "--settle-ms", options.settle_ms.as_ref());
+    push_option(&mut arguments, "--max-width", options.max_width.as_ref());
+    push_option(&mut arguments, "--max-height", options.max_height.as_ref());
+    if let Some(input) = &options.input_definition {
+        arguments.extend(["--".to_owned(), input.clone()]);
+    }
+    arguments
+}
+
+fn push_option(
+    arguments: &mut Vec<String>,
+    flag: &str,
+    value: Option<&(impl std::fmt::Display + ?Sized)>,
+) {
+    if let Some(value) = value {
+        arguments.push(format!("{flag}={value}"));
+    }
+}
+
+fn to_data<T: Serialize>(result: Result<T, TendrilError>) -> Result<Value, JsonError> {
+    result
+        .and_then(|output| {
+            serde_json::to_value(output)
+                .map_err(|error| TendrilError::serialization(error.to_string()))
+        })
+        .map_err(|error| error.to_json_error())
 }
 
 fn validate_list_command(_command: &ListCommand) -> Result<ListInput, TendrilError> {
@@ -1358,14 +1557,6 @@ fn write_capture_to_file(image_base64: &str, path: &Path) -> Result<(), TendrilE
     Ok(())
 }
 
-fn capture_response_value(
-    input: &CaptureInput,
-    adapter: &dyn PlatformAdapter,
-) -> Result<Value, TendrilError> {
-    serde_json::to_value(execute_capture(input, adapter)?)
-        .map_err(|error| TendrilError::serialization(error.to_string()))
-}
-
 fn dispatch_clipboard_command(
     command: &ClipboardCommand,
     json_mode: bool,
@@ -1547,6 +1738,7 @@ fn target_scope_from_cli(cli: &TendrilCli) -> TargetScope {
         display: cli.display.clone(),
         camera: cli.camera.clone(),
         x11_display: None,
+        place: Place::default(),
     }
 }
 
@@ -1733,6 +1925,7 @@ mod tests {
     use mcp_cli::JsonEnvelope;
     use serde_json::{Value, json};
 
+    use super::elsewhere::Place;
     use super::{
         AliasRequest, CaptureRequest, ClipboardGetRequest, ClipboardSetRequest, ElementListRequest,
         ListRequest, RunRequest, TargetScope, build_alias_input, build_capture_input,
@@ -2223,6 +2416,7 @@ mod tests {
             display: None,
             camera: None,
             x11_display: None,
+            place: Place::default(),
         };
         let input = build_capture_input(
             &target,
@@ -2263,6 +2457,7 @@ mod tests {
                 display: None,
                 camera: None,
                 x11_display: None,
+                place: Place::default(),
             },
             options: RunCommand {
                 input_definition: Some("send(\"hello\")".to_string()),
@@ -2297,6 +2492,7 @@ mod tests {
                 display: None,
                 camera: None,
                 x11_display: None,
+                place: Place::default(),
             },
             &RunCommand {
                 input_definition: Some("send(\"hello\")".to_owned()),
@@ -2444,6 +2640,7 @@ mod tests {
                 display: Some("1".to_string()),
                 camera: None,
                 x11_display: None,
+                place: Place::default(),
             },
             options: CaptureCommand {
                 max_width: Some(800),
@@ -2480,6 +2677,7 @@ mod tests {
                 display: None,
                 camera: None,
                 x11_display: None,
+                place: Place::default(),
             },
             &AliasCommand {
                 shell: Some("bash".to_string()),
@@ -2599,7 +2797,73 @@ mod tests {
         ));
 
         assert_eq!(response["result"]["isError"], false);
+        let mut cli_json = cli_json;
+        let image = cli_json["data"]
+            .as_object_mut()
+            .expect("data")
+            .remove("image_base64")
+            .expect("the command prints the picture as base64");
         assert_eq!(mcp_structured_content(&response), cli_json);
+        assert_eq!(
+            response["result"]["content"][1],
+            json!({ "type": "image", "mimeType": "image/png", "data": image })
+        );
+        assert!(
+            !response["result"]["content"][0]["text"]
+                .as_str()
+                .expect("text")
+                .contains(image.as_str().expect("base64")),
+            "the picture must not be text as well"
+        );
+    }
+
+    #[test]
+    fn mcp_run_says_when_nothing_changed_and_sends_no_picture() {
+        let context = mcp_context(fake_adapter());
+        let tempdir = tempfile::tempdir().expect("temp lock path");
+        let response = tool_call_response(
+            &context,
+            "run",
+            &json!({
+                "window": "window-1",
+                "input_definition": "lclick(1,1)",
+                "lock_path": tempdir.path().join("run-lock"),
+            }),
+        );
+        let screen = &response["result"]["structuredContent"]["data"]["screen"];
+        assert_eq!(screen["summary"], "Nothing changed.");
+        assert_eq!(screen["changed"], false);
+        assert_eq!(
+            response["result"]["content"]
+                .as_array()
+                .expect("content")
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_run_elsewhere_gets_the_same_options() {
+        let options = RunCommand {
+            input_definition: Some("-- send".to_owned()),
+            restore_focus: false,
+            settle_ms: Some(900),
+            max_width: Some(1024),
+            inline_picture: true,
+            ..RunCommand::default()
+        };
+        assert_eq!(
+            super::run_arguments(&options),
+            vec![
+                "run",
+                "--no-restore-focus",
+                "--inline-picture",
+                "--settle-ms=900",
+                "--max-width=1024",
+                "--",
+                "-- send"
+            ]
+        );
     }
 
     #[test]
@@ -2614,6 +2878,7 @@ mod tests {
                 "window": "window-1",
                 "input_definition": "send(\"hello\")",
                 "lock_path": tempdir.path().join("run-lock"),
+                "no_picture": true,
             }),
         );
 
@@ -2904,6 +3169,7 @@ mod tests {
                 display: Some("1".to_owned()),
                 camera: None,
                 x11_display: None,
+                place: Place::default(),
             },
             &CaptureCommand::default(),
             &TendrilConfig::default(),

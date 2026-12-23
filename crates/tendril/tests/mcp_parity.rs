@@ -9,7 +9,7 @@ fn cli_and_mcp_stdio_return_equivalent_structured_payloads() {
     let harness = CliHarness::new();
 
     let cli_list = harness.cli_json(&["--json", "list"]);
-    let cli_capture = harness.cli_json(&["--json", "--window", "window-1", "capture"]);
+    let mut cli_capture = harness.cli_json(&["--json", "--window", "window-1", "capture"]);
     let mut cli_run = harness.cli_json(&[
         "--json",
         "--window",
@@ -101,7 +101,15 @@ fn cli_and_mcp_stdio_return_equivalent_structured_payloads() {
     assert_eq!(responses[2]["result"]["structuredContent"], cli_list);
 
     assert_eq!(responses[3]["result"]["isError"], false);
+    // The commands print a picture as base64; an MCP client gets it as an image instead.
+    let picture = cli_capture["data"]
+        .as_object_mut()
+        .expect("capture data")
+        .remove("image_base64")
+        .expect("the command prints the picture");
     assert_eq!(responses[3]["result"]["structuredContent"], cli_capture);
+    assert_eq!(responses[3]["result"]["content"][1]["type"], "image");
+    assert_eq!(responses[3]["result"]["content"][1]["data"], picture);
 
     assert_eq!(responses[4]["result"]["isError"], false);
     let mcp_run = &responses[4]["result"]["structuredContent"];
@@ -111,6 +119,8 @@ fn cli_and_mcp_stdio_return_equivalent_structured_payloads() {
     // its own process-specific owner PID, token, and timing metadata. Normalize
     // the transient lock report before asserting the rest of the shared run
     // envelope stays byte-for-byte equivalent across surfaces.
+    assert_eq!(cli_run["data"]["screen"]["summary"], "Nothing changed.");
+    cli_run["data"]["screen"]["waited_ms"] = mcp_run["data"]["screen"]["waited_ms"].clone();
     cli_run["data"]["execution_lock"] = mcp_run["data"]["execution_lock"].clone();
     assert_eq!(mcp_run, &cli_run);
 }

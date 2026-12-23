@@ -1180,7 +1180,9 @@ impl CaptureAdapter for MacOsAdapter {
 
         match request.target {
             CaptureTargetKind::Window => {
-                command.arg("-l").arg(&request.target_id);
+                // Without `-o` the picture has the window's shadow round it, so a point in it is
+                // not where the window has that point.
+                command.arg("-o").arg("-l").arg(&request.target_id);
             }
             CaptureTargetKind::Display => {
                 command
